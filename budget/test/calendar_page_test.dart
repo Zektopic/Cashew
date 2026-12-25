@@ -4,7 +4,7 @@ import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show DatabaseConnection, Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,7 +32,11 @@ void main() {
       currenciesJSON = {
         'usd': {'Symbol': '\$', 'CountryName': 'United States', 'Code': 'USD'}
       };
-      database = FinanceDatabase(NativeDatabase.memory());
+      database = FinanceDatabase(DatabaseConnection(
+        NativeDatabase.memory(),
+        // Otherwise closing waits for a timer that never fires in a widget test
+        closeStreamsSynchronously: true,
+      ));
       await database.into(database.wallets).insertOnConflictUpdate(
           WalletsCompanion.insert(
               walletPk: Value('0'),
