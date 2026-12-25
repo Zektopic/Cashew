@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/calendarPage.dart';
 import 'package:budget/struct/currencyFunctions.dart';
@@ -7,6 +9,7 @@ import 'package:budget/struct/settings.dart';
 import 'package:drift/drift.dart' show DatabaseConnection, Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -27,6 +30,18 @@ void main() {
 
     late AllWallets allWallets;
     await tester.runAsync(() async {
+      // The default test font is far wider than any real one, which would
+      // report text that does not fit
+      for (final (family, file) in [
+        ('Avenir', 'AvenirLTStd-Roman.otf'),
+        ('Avenir', 'AvenirLTStd-Black.otf'),
+        ('Inter', 'Inter-Regular.ttf'),
+      ]) {
+        final Uint8List bytes = File('assets/fonts/$file').readAsBytesSync();
+        await (FontLoader(family)
+              ..addFont(Future.value(ByteData.sublistView(bytes))))
+            .load();
+      }
       SharedPreferences.setMockInitialValues({});
       sharedPreferences = await SharedPreferences.getInstance();
       appStateSettings = await getDefaultPreferences();
