@@ -1,75 +1,79 @@
 name: Build Binaries
 
+# Pushes are only built on main. A branch with an open PR is already covered by
+# the pull_request event; building the push as well ran every job twice.
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Superseded PR runs are cancelled. main always finishes.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  FLUTTER_VERSION: '3.41.4'
+
+# Every job runs on a GitHub-hosted runner. This repository is public, so they
+# are free, and a pull request must never be able to run code on a private
+# machine. The hosted Linux image also ships the Android SDK, which the
+# self-hosted runner image does not.
 jobs:
   analyze-and-test:
     name: Analyze & Test
-    runs-on: [self-hosted, manupa-hnx]
-    permissions:
-      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Configure Git safe directory
-        run: git config --global --add safe.directory '*'
-
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
-          flutter-version: '3.41.4'
-          channel: 'stable'
-          cache: false
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
 
-      # flutter clean before pub get: the generated plugin registrants under
-      # .dart_tool/flutter_build are not invalidated when a plugin changes its
-      # layout. file_picker 12 moved web support into a separate package, and a
-      # stale registrant still importing file_picker/_internal/file_picker_web
-      # fails the web build. Cheap insurance on a cached runner.
       - name: Install dependencies
-        run: cd budget && flutter clean && flutter pub get
+        working-directory: budget
+        run: flutter pub get
 
       # Gate on errors only: pre-existing warnings/infos are tracked but must
       # not block builds. Compile errors (e.g. duplicate fields from a bad
       # merge) fail this job.
       - name: Analyze
-        run: cd budget && flutter analyze --no-fatal-warnings --no-fatal-infos
+        working-directory: budget
+        run: flutter analyze --no-fatal-warnings --no-fatal-infos
 
       - name: Test
-        run: cd budget && flutter test
+        working-directory: budget
+        run: flutter test
 
   build-apk:
     name: Build APK
-    runs-on: [self-hosted, manupa-hnx]
-    needs: analyze-and-test
-    permissions:
-      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Configure Git safe directory
-        run: git config --global --add safe.directory '*'
-
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '21'
+          cache: gradle
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
-          flutter-version: '3.41.4'
-          channel: 'stable'
-          cache: false
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
 
-      # flutter clean before pub get: the generated plugin registrants under
-      # .dart_tool/flutter_build are not invalidated when a plugin changes its
-      # layout. file_picker 12 moved web support into a separate package, and a
-      # stale registrant still importing file_picker/_internal/file_picker_web
-      # fails the web build. Cheap insurance on a cached runner.
       - name: Install dependencies
-        run: cd budget && flutter clean && flutter pub get
+        working-directory: budget
+        run: flutter pub get
 
       # google-services.json is not committed. Use the repo secret if
       # configured, otherwise fall back to the placeholder so debug builds
@@ -85,133 +89,127 @@ jobs:
           fi
 
       - name: Build APK
-        run: cd budget && flutter build apk --debug
+        working-directory: budget
+        run: flutter build apk --debug
 
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cashew-apk
           path: budget/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
 
-  # iOS had no CI coverage at all, so nothing verified the platform config.
-  # It matters now for two reasons: the Firebase v6 cluster raised the minimum
-  # iOS deployment target to 15.0 (changed in ios/Podfile and the Xcode project),
-  # and sqlite3 3.x bundles SQLite through Dart build hooks instead of the
-  # retired sqlite3_flutter_libs. Both are iOS-native concerns that only a
-  # macOS runner can exercise. --no-codesign keeps this working without any
-  # signing secrets.
+  # Verifies the iOS platform config: the Firebase v6 cluster needs a minimum
+  # deployment target of 15.0, and sqlite3 3.x bundles SQLite through Dart build
+  # hooks. Only a macOS runner can exercise either. --no-codesign keeps this
+  # working without any signing secrets.
   build-ios:
     name: Build iOS
     runs-on: macos-latest
-    needs: analyze-and-test
-    permissions:
-      contents: read
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
-          flutter-version: '3.41.4'
-          channel: 'stable'
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
           cache: true
 
       - name: Install dependencies
-        run: cd budget && flutter clean && flutter pub get
+        working-directory: budget
+        run: flutter pub get
 
       - name: Verify iOS deployment target is at least 15.0
+        working-directory: budget
         run: |
-          cd budget
           grep -q "platform :ios, '15.0'" ios/Podfile
           ! grep -E "IPHONEOS_DEPLOYMENT_TARGET = (1[0-4])\." ios/Runner.xcodeproj/project.pbxproj
           echo "iOS deployment target OK"
 
-      - name: Build iOS (no codesign)
-        run: cd budget && flutter build ios --debug --no-codesign
+      # CocoaPods clones uchardet (a submodule of flutter_charset_detector) from
+      # gitlab.freedesktop.org, which regularly refuses connections. Fetch the
+      # pods on their own and retry, so an outage there does not fail the build.
+      - name: Install pods
+        working-directory: budget
+        run: |
+          flutter precache --ios
+          cd ios
+          for attempt in 1 2 3 4 5; do
+            pod install && exit 0
+            echo "::warning::pod install failed (attempt $attempt), retrying"
+            sleep $((attempt * 20))
+          done
+          exit 1
 
+      - name: Build iOS (no codesign)
+        working-directory: budget
+        run: flutter build ios --debug --no-codesign
+
+  # The desktop builds are NOT continue-on-error. sqlite3 3.x bundles SQLite
+  # through Dart build hooks, and a hook failure must fail the build.
   build-linux:
     name: Build Linux
-    runs-on: [self-hosted, manupa-hnx]
-    # NOT continue-on-error. Desktop used to get SQLite from
-    # sqlite3_flutter_libs; since that package was retired, sqlite3 3.x bundles
-    # it through Dart build hooks. A hook failure here must fail the build
-    # rather than be swallowed.
-    permissions:
-      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Configure Git safe directory
-        run: git config --global --add safe.directory '*'
-
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
-          flutter-version: '3.41.4'
-          channel: 'stable'
-          cache: false
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
 
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y ninja-build libgtk-3-dev
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
 
-      - name: Enable Linux desktop
-        run: flutter config --enable-linux-desktop
-
-      # flutter clean before pub get: the generated plugin registrants under
-      # .dart_tool/flutter_build are not invalidated when a plugin changes its
-      # layout. file_picker 12 moved web support into a separate package, and a
-      # stale registrant still importing file_picker/_internal/file_picker_web
-      # fails the web build. Cheap insurance on a cached runner.
       - name: Install dependencies
-        run: cd budget && flutter clean && flutter pub get
+        working-directory: budget
+        run: flutter pub get
 
       - name: Build Linux
-        run: cd budget && flutter build linux --release
+        working-directory: budget
+        run: flutter build linux --release
 
       - name: Archive Linux build
         run: tar -czf cashew-linux.tar.gz -C budget/build/linux/x64/release/bundle .
 
       - name: Upload Linux binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cashew-linux
           path: cashew-linux.tar.gz
+          if-no-files-found: error
 
   build-windows:
     name: Build Windows
     runs-on: windows-latest
-    # NOT continue-on-error -- see build-linux. This is also the only place the
-    # Windows build is exercised at all; it cannot run on a dev machine without
-    # Developer Mode enabled for symlink support.
-    permissions:
-      contents: read
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
-          flutter-version: '3.41.4'
-          channel: 'stable'
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
           cache: true
 
-      - name: Enable Windows desktop
-        run: flutter config --enable-windows-desktop
-
-      # flutter clean before pub get: the generated plugin registrants under
-      # .dart_tool/flutter_build are not invalidated when a plugin changes its
-      # layout. file_picker 12 moved web support into a separate package, and a
-      # stale registrant still importing file_picker/_internal/file_picker_web
-      # fails the web build. Cheap insurance on a cached runner.
       - name: Install dependencies
-        run: cd budget && flutter clean && flutter pub get
+        working-directory: budget
+        run: flutter pub get
 
       - name: Build Windows
+        working-directory: budget
         env:
           CMAKE_POLICY_VERSION_MINIMUM: '3.5'
-        run: cd budget && flutter build windows --release
+        run: flutter build windows --release
 
       - name: Upload Windows binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cashew-windows
           path: budget/build/windows/x64/runner/Release/
+          if-no-files-found: error

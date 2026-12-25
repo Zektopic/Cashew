@@ -256,20 +256,24 @@ Note: required Firebase.
 
 ### GitHub release
 
-- Create a tag for the current version specified in `pubspec.yaml`
-- `git tag <version>`
-- Push the tag
-- `git push origin <version>`
-- Create the release and upload binaries
-- https://github.com/jameskokoska/Cashew/releases/new
+`.github/workflows/release-apk.yml` tests, builds, signs and publishes the APKs. It is separate
+from `build.yml`, which gates every PR with a much faster `--debug` build.
 
-### Building the Release APK in CI
+1. Bump `version:` in `budget/pubspec.yaml`. The number after `+` must go up on every release.
+2. Merge to `main`, then tag that commit with the same version:
+   `git tag v5.5.0 && git push origin v5.5.0`
 
-`.github/workflows/release-apk.yml` builds a signed release APK. It is deliberately not part of
-`build.yml` — that workflow gates every push and PR, and a release build is far slower than the
-`--debug` one it already runs.
+The run fails if the tag and `pubspec.yaml` disagree. A tag with a suffix (`v5.5.0-beta.1`)
+publishes a pre-release. **Run workflow** in the Actions tab builds the same APKs as artifacts
+without publishing anything.
 
-It triggers on a pushed tag (`v*` or `1.2.3`) and via **Run workflow** in the Actions tab.
+| File | For |
+|---|---|
+| `cashew-<version>-arm64-v8a.apk` | Almost every phone; a much smaller download |
+| `cashew-<version>-universal.apk` | 32-bit ARM and x86_64 as well |
+| `SHA256SUMS.txt` | Checksums |
+
+Both APKs share one version code, so either can upgrade the other.
 
 `android/app/build.gradle` fails the release variant outright when the keystore is missing
 (`:app:validateSigningRelease > Keystore file ... not found`), so the workflow always provides
@@ -277,7 +281,7 @@ one. Which one depends on the repository secrets:
 
 | Secret | Effect if unset |
 |---|---|
-| `ANDROID_KEYSTORE_BASE64` | Signs with a throwaway key generated per run. The APK installs and exercises the full release pipeline, but **cannot upgrade an existing install** and is never attached to a Release. |
+| `ANDROID_KEYSTORE_BASE64` | Signs with a throwaway key generated per run. The APK installs and exercises the full release pipeline, but **cannot upgrade an existing install**. A tagged run fails instead of publishing it. |
 | `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Required alongside the keystore. |
 | `GOOGLE_SERVICES_JSON` | Falls back to `google-services.json.example`; Firebase features will not work. |
 | `FIREBASE_CONFIG_JSON` | Built without `--dart-define-from-file`, so Google login is dead. |
@@ -299,10 +303,6 @@ base64-encoded:
 base64 -w0 keystore.jks          # Linux
 certutil -encodehex -f keystore.jks out.txt 0x40000000   # Windows
 ```
-
-On a tag, a properly signed APK is attached to a **draft** GitHub Release — nothing is published
-without a human pressing the button. A throwaway-signed APK is only ever uploaded as a workflow
-artifact, clearly named so.
 
 ### Scripts
 
