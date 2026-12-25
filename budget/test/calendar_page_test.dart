@@ -12,9 +12,12 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('shows the total of a day and lists its transactions',
-      (tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
+  Future<void> testCalendar(
+    WidgetTester tester, {
+    required double width,
+    required double fontScale,
+  }) async {
+    tester.view.physicalSize = Size(width, 2400);
     tester.view.devicePixelRatio = 2.625;
     addTearDown(tester.view.reset);
 
@@ -28,6 +31,7 @@ void main() {
       sharedPreferences = await SharedPreferences.getInstance();
       appStateSettings = await getDefaultPreferences();
       appStateSettings['materialYou'] = false;
+      appStateSettings['fontScale'] = fontScale;
       appStateSettings['cachedCurrencyExchange'] = {'usd': 1};
       currenciesJSON = {
         'usd': {'Symbol': '\$', 'CountryName': 'United States', 'Code': 'USD'}
@@ -67,7 +71,10 @@ void main() {
     await tester.pumpWidget(
       Provider<AllWallets>.value(
         value: allWallets,
-        child: MaterialApp(home: CalendarPage()),
+        child: MaterialApp(
+          builder: (context, child) => FontScale(child: child!),
+          home: CalendarPage(),
+        ),
       ),
     );
     Future<void> settle() async {
@@ -94,5 +101,12 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.runAsync(() => database.close());
     await tester.pump(const Duration(seconds: 5));
-  });
+  }
+
+  testWidgets('shows the total of a day and lists its transactions',
+      (tester) => testCalendar(tester, width: 1080, fontScale: 1));
+
+  // Layout errors, such as text that does not fit, fail the test
+  testWidgets('fits a small screen with the largest font size',
+      (tester) => testCalendar(tester, width: 860, fontScale: 1.3));
 }

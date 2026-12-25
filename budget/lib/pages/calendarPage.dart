@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -351,7 +353,8 @@ class _DayCell extends StatelessWidget {
               ? colorScheme.secondaryContainer
               : getColor(context, "lightDarkAccentHeavyLight"),
           child: Container(
-            height: 52,
+            // Two lines of text, so it has to grow with the font size
+            height: max(52, MediaQuery.textScalerOf(context).scale(52)),
             padding: const EdgeInsetsDirectional.symmetric(
                 horizontal: 2, vertical: 5),
             decoration: BoxDecoration(
