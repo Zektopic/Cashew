@@ -44,6 +44,7 @@ jobs:
             NAME=$TAG
           fi
           echo "APP_VERSION=$NAME" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=${VERSION##*+}" >> "$GITHUB_ENV"
           echo "Building Cashew $NAME ($VERSION)"
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -126,7 +127,7 @@ jobs:
         working-directory: budget
         run: |
           mkdir -p ../dist
-          flutter build apk --release --target-platform android-arm64 $DART_DEFINE_ARGS
+          flutter build apk --release --target-platform android-arm64 -P onlyAbi=arm64-v8a $DART_DEFINE_ARGS
           cp build/app/outputs/flutter-apk/app-release.apk "../dist/cashew-$APP_VERSION-arm64-v8a.apk"
           flutter build apk --release $DART_DEFINE_ARGS
           cp build/app/outputs/flutter-apk/app-release.apk "../dist/cashew-$APP_VERSION-universal.apk"
@@ -138,8 +139,12 @@ jobs:
           for apk in *.apk; do
             echo "== $apk"
             "$TOOLS/apksigner" verify --print-certs "$apk" | grep -iE 'certificate (DN|SHA-256)'
-            "$TOOLS/aapt2" dump badging "$apk" | grep -E '^package|native-code'
+            "$TOOLS/aapt2" dump badging "$apk" | grep -E '^package|native-code' | tee badging.txt
+            # An APK with the wrong version code cannot update an existing install
+            grep -q "versionCode='$VERSION_CODE' versionName='${APP_VERSION%%-*}'" badging.txt
           done
+          rm badging.txt
+          "$TOOLS/aapt2" dump badging *-arm64-v8a.apk | grep -qx "native-code: 'arm64-v8a'"
           sha256sum *.apk | tee SHA256SUMS.txt
 
       - name: Remove signing material
