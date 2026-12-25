@@ -28,6 +28,7 @@ import 'package:provider/provider.dart';
 import 'package:sliver_tools/sliver_tools.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/randomConstants.dart';
+import 'package:budget/struct/transactionSort.dart';
 import 'package:sticky_and_expandable_list/sticky_and_expandable_list.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/holdToRevealListener.dart';
@@ -82,6 +83,7 @@ class TransactionEntries extends StatefulWidget {
     this.showExcludedBudgetTag,
     this.enableFutureTransactionsCollapse = true,
     this.initialLoadLimit,
+    this.sort = TransactionSort.dateNewest,
     super.key,
   });
   final TransactionEntriesRenderType renderType;
@@ -125,6 +127,9 @@ class TransactionEntries extends StatefulWidget {
   final bool enableFutureTransactionsCollapse;
   // Note this limit restricts the net total calculation for the list!
   final int? initialLoadLimit;
+  // Any order other than the default needs a render type that does not animate
+  // between days, because the same day can be listed more than once
+  final TransactionSort sort;
 
   @override
   State<TransactionEntries> createState() => _TransactionEntriesState();
@@ -196,10 +201,15 @@ class _TransactionEntriesState extends State<TransactionEntries> {
         searchFilters: widget.searchFilters,
         limit: widget.limit,
         budget: widget.budget,
+        sort: widget.sort,
       ),
       builder: (context, snapshot) {
         if (snapshot.data != null && snapshot.hasData) {
-          List<TransactionWithCategory> data = snapshot.data ?? [];
+          List<TransactionWithCategory> data = sortByConvertedAmount(
+            snapshot.data ?? [],
+            widget.sort,
+            Provider.of<AllWallets>(context),
+          );
           int totalNumberTransactionsAll = data.length;
           if (loadAll == false)
             data = data.take(widget.initialLoadLimit ?? 30).toList();
@@ -232,6 +242,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
 
           bool enableFutureTransactionsDivider =
               widget.enableFutureTransactionsCollapse &&
+              widget.sort == TransactionSort.dateNewest &&
               futureTransactionPks.length >= 3;
           bool notYetAddedPastTransactionsDivider = true;
 
@@ -394,7 +405,13 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                                     (daysDifference * -1 == 1
                                         ? "day".tr()
                                         : "days".tr()),
-                          info: appStateSettings["netSpendingDayTotal"] == true
+                          // Totals only make sense next to complete days, and the
+                          // running net only when counting back from today
+                          info: widget.sort.isByDate == false
+                              ? ""
+                              : appStateSettings["netSpendingDayTotal"] ==
+                                        true &&
+                                    widget.sort == TransactionSort.dateNewest
                               ? convertToMoney(
                                   Provider.of<AllWallets>(context),
                                   netSpent,

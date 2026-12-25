@@ -1180,5 +1180,21 @@
   "import-warning": "Import Warning",
   "import-warning-description": "Import may fail! Please make sure you have selected a valid Cashew [.sqlite] or [.sql] backup file",
   "duplicate-budget-question": "Duplicate Budget?",
-  "duplicate-budget": "Duplicate Budget"
+  "duplicate-budget": "Duplicate Budget",
+  "biweekly": "Biweekly",
+  "quarterly": "Quarterly",
+  "sort-transactions": "Sort Transactions",
+  "sort-date-newest": "Newest first",
+  "sort-date-oldest": "Oldest first",
+  "sort-amount-highest": "Largest amount",
+  "sort-amount-lowest": "Smallest amount",
+  "sort-title-a-z": "Title A to Z",
+  "sort-title-z-a": "Title Z to A",
+  "export-results": "Export Results",
+  "overdue-banner": "Overdue Banner",
+  "overdue-banner-description": "Show on the home page when transactions are past due",
+  "overdue-transaction": "overdue transaction",
+  "overdue-transactions": "overdue transactions",
+  "font-scale": "Font Size",
+  "contains-filter-hint": "Use && to match all words, || to match any"
 }

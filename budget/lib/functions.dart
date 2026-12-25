@@ -169,7 +169,6 @@ int countDecimalDigits(String value) {
   for (int i = decimalIndex + 1; i < value.length; i++) {
     count++;
   }
-  print(count);
   return count;
 }
 
@@ -415,6 +414,57 @@ checkYesterdayTodayTomorrow(DateTime date) {
   return false;
 }
 
+enum DateFormatOption {
+  system,
+  dayFirst,
+  monthFirst,
+  iso;
+
+  static DateFormatOption fromSetting(dynamic value) =>
+      DateFormatOption.values.asNameMap()[value.toString()] ??
+      DateFormatOption.system;
+}
+
+/// Formats the day and month of [date], and optionally its weekday and year, in
+/// the order chosen in settings. Names are still translated.
+String formatDayMonth(
+  DateTime date, {
+  bool longMonth = false,
+  bool includeWeekday = false,
+  bool includeYear = false,
+  DateFormatOption? option,
+  String? locale,
+}) {
+  option ??= DateFormatOption.fromSetting(appStateSettings["dateFormat"]);
+  locale ??= navigatorKey.currentContext?.locale.toString();
+  final String month = longMonth ? "MMMM" : "MMM";
+  final String weekday = includeWeekday ? "EEEE, " : "";
+  switch (option) {
+    case DateFormatOption.system:
+      if (includeWeekday) {
+        return DateFormat.MMMMEEEEd(locale).format(date) +
+            (includeYear ? ", " + date.year.toString() : "");
+      }
+      if (longMonth) {
+        return DateFormat.MMMMd(locale).format(date) +
+            (includeYear ? ", " + DateFormat.y(locale).format(date) : "");
+      }
+      return (includeYear ? DateFormat.yMMMd(locale) : DateFormat.MMMd(locale))
+          .format(date);
+    case DateFormatOption.dayFirst:
+      return DateFormat(
+              weekday + "d " + month + (includeYear ? " y" : ""), locale)
+          .format(date);
+    case DateFormatOption.monthFirst:
+      return DateFormat(
+              weekday + month + " d" + (includeYear ? ", y" : ""), locale)
+          .format(date);
+    case DateFormatOption.iso:
+      // Always has a year: "03-15" on its own is ambiguous
+      return DateFormat(weekday + "yyyy-MM-dd", locale).format(date);
+  }
+}
+
 // e.g. Today/Yesterday/Tomorrow/Tuesday/ Mar 15
 String getWordedDateShort(
   DateTime date, {
@@ -429,13 +479,7 @@ String getWordedDateShort(
         : todayTomorrowOut;
   }
 
-  final locale = navigatorKey.currentContext?.locale.toString();
-
-  if (includeYear) {
-    return DateFormat.yMMMd(locale).format(date);
-  } else {
-    return DateFormat.MMMd(locale).format(date);
-  }
+  return formatDayMonth(date, includeYear: includeYear);
 }
 
 // e.g. Today/Yesterday/Tomorrow/Tuesday/ March 15
@@ -458,17 +502,13 @@ String getWordedDateShortMore(
     }
   }
   if (includeYear) {
-    return DateFormat.MMMMd(locale).format(date) +
-        ", " +
-        DateFormat.y(locale).format(date);
+    return formatDayMonth(date, longMonth: true, includeYear: true);
   } else if (includeTime) {
-    return DateFormat.MMMMd(locale).format(date) +
-        ", " +
-        DateFormat.y(locale).format(date) +
+    return formatDayMonth(date, longMonth: true, includeYear: true) +
         " - " +
         getWordedTime(locale, date);
   }
-  return DateFormat.MMMMd(locale).format(date);
+  return formatDayMonth(date, longMonth: true);
 }
 
 String getTimeAgo(DateTime time) {
@@ -506,19 +546,18 @@ getWordedDate(
 }) {
   DateTime now = DateTime.now();
 
-  String extraYear = "";
-  if (includeYearIfNotCurrentYear && now.year != date.year) {
-    extraYear = ", " + date.year.toString();
-  }
+  final bool includeYear =
+      includeYearIfNotCurrentYear && now.year != date.year;
 
   if (checkYesterdayTodayTomorrow(date) != false) {
     return checkYesterdayTodayTomorrow(date) +
         (includeMonthDate
             ? ", " +
-                  DateFormat.MMMMd(
-                    navigatorKey.currentContext?.locale.toString(),
-                  ).format(date).toString() +
-                  extraYear
+                  formatDayMonth(
+                    date,
+                    longMonth: true,
+                    includeYear: includeYear,
+                  )
             : "");
   }
 
@@ -529,12 +568,14 @@ getWordedDate(
       'EEEE',
       navigatorKey.currentContext?.locale.toString(),
     ).format(date);
-    return weekday + extraYear;
+    return weekday + (includeYear ? ", " + date.year.toString() : "");
   }
-  return DateFormat.MMMMEEEEd(
-        navigatorKey.currentContext?.locale.toString(),
-      ).format(date).toString() +
-      extraYear;
+  return formatDayMonth(
+    date,
+    longMonth: true,
+    includeWeekday: true,
+    includeYear: includeYear,
+  );
 }
 
 setTextInput(TextEditingController inputController, String value) {
@@ -1477,8 +1518,9 @@ double removeNaNAndInfinity(double number) {
   return number;
 }
 
+// Rounding a small negative number leaves a minus sign on zero, e.g. "-0.0"
 String absoluteZeroString(String number) {
-  if (number == "-0") return "0";
+  if (RegExp(r'^-0(\.0*)?$').hasMatch(number)) return number.substring(1);
   return number;
 }
 

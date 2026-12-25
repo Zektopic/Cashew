@@ -16,6 +16,7 @@ import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/selectAmount.dart';
 import 'package:budget/widgets/selectCategory.dart';
 import 'package:budget/widgets/textInput.dart';
+import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:budget/colors.dart';
@@ -1251,7 +1252,17 @@ class _TransactionFiltersSelectionState
                 icon: appStateSettings["outlinedIcons"]
                     ? Icons.sticky_note_2_outlined
                     : Icons.sticky_note_2_rounded,
-              )
+              ),
+              Padding(
+                padding: const EdgeInsetsDirectional.only(top: 7),
+                child: TextFont(
+                  text: "contains-filter-hint".tr(),
+                  fontSize: 13,
+                  maxLines: 3,
+                  textAlign: TextAlign.center,
+                  textColor: getColor(context, "textLight"),
+                ),
+              ),
             ],
           ),
         ),

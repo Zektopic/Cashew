@@ -2,6 +2,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/recurrence.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/struct/initializeNotifications.dart';
@@ -24,26 +25,10 @@ Future createNewSubscriptionTransaction(
   if (transaction.createdAnotherFutureTransaction == false) {
     if (transaction.type == TransactionSpecialType.subscription ||
         transaction.type == TransactionSpecialType.repetitive) {
-      int yearOffset = 0;
-      int monthOffset = 0;
-      int dayOffset = 0;
-      if (transaction.reoccurrence == BudgetReoccurence.yearly) {
-        yearOffset = transaction.periodLength ?? 0;
-      } else if (transaction.reoccurrence == BudgetReoccurence.monthly) {
-        monthOffset = transaction.periodLength ?? 0;
-      } else if (transaction.reoccurrence == BudgetReoccurence.weekly) {
-        dayOffset = (transaction.periodLength ?? 0) * 7;
-      } else if (transaction.reoccurrence == BudgetReoccurence.daily) {
-        dayOffset = transaction.periodLength ?? 0;
-      }
-      DateTime newDate = DateTime(
-        transaction.dateCreated.year + yearOffset,
-        transaction.dateCreated.month + monthOffset,
-        transaction.dateCreated.day + dayOffset,
-        transaction.dateCreated.hour,
-        transaction.dateCreated.minute,
-        transaction.dateCreated.second,
-        transaction.dateCreated.millisecond,
+      DateTime newDate = getNextRepeatDate(
+        transaction.dateCreated,
+        transaction.reoccurrence,
+        transaction.periodLength ?? 0,
       );
 
       // After end date
@@ -148,20 +133,6 @@ int? countTransactionOccurrences({
       reoccurrence == BudgetReoccurence.custom ||
       periodLength == null) return null;
 
-  int yearOffset = 0;
-  int monthOffset = 0;
-  int dayOffset = 0;
-
-  if (reoccurrence == BudgetReoccurence.yearly) {
-    yearOffset = periodLength;
-  } else if (reoccurrence == BudgetReoccurence.monthly) {
-    monthOffset = periodLength;
-  } else if (reoccurrence == BudgetReoccurence.weekly) {
-    dayOffset = periodLength * 7;
-  } else if (reoccurrence == BudgetReoccurence.daily) {
-    dayOffset = periodLength;
-  }
-
   DateTime currentDate = dateCreated;
 
   int occurrenceCount = 0;
@@ -169,15 +140,7 @@ int? countTransactionOccurrences({
   while (!endDate.isBefore(currentDate)) {
     occurrenceCount++;
 
-    currentDate = DateTime(
-      currentDate.year + yearOffset,
-      currentDate.month + monthOffset,
-      currentDate.day + dayOffset,
-      currentDate.hour,
-      currentDate.minute,
-      currentDate.second,
-      currentDate.millisecond,
-    );
+    currentDate = getNextRepeatDate(currentDate, reoccurrence, periodLength);
 
     if (endDate.isBefore(currentDate)) {
       break;

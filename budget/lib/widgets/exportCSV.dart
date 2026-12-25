@@ -90,6 +90,101 @@ String cleanFileNameString(String inputString) {
   return inputString;
 }
 
+/// Writes the transactions returned by [getTransactions] to a CSV file, in the
+/// order they are returned. [dateTimeRange] is only used to name the file.
+Future<void> exportTransactionsToCSV({
+  required BuildContext boxContext,
+  required DateTimeRange? dateTimeRange,
+  required Future<List<TransactionWithCategory>> Function() getTransactions,
+}) async {
+  await openLoadingPopupTryCatch(() async {
+    List<Map<String, String>> output = [];
+    List<TransactionWithCategory> transactions = await getTransactions();
+    if (transactions.length <= 0) {
+      openSnackbar(SnackbarMessage(
+        title: "no-transactions-within-time-range".tr().capitalizeFirstofEach,
+        icon: appStateSettings["outlinedIcons"]
+            ? Icons.warning_outlined
+            : Icons.warning_rounded,
+      ));
+      return;
+    }
+    for (TransactionWithCategory transactionWithCategory in transactions) {
+      Map<
+          String,
+          String Function(
+              TransactionWithCategory transactionWithCategory)> lookups = {
+        "account": (transactionWithCategory) =>
+            transactionWithCategory.wallet?.name ?? "",
+        "amount": (transactionWithCategory) =>
+            transactionWithCategory.transaction.amount.toString(),
+        "currency": (transactionWithCategory) =>
+            (transactionWithCategory.wallet?.currency ?? "").allCaps,
+        "title": (transactionWithCategory) =>
+            transactionWithCategory.transaction.name,
+        "note": (transactionWithCategory) =>
+            transactionWithCategory.transaction.note,
+        "date": (transactionWithCategory) =>
+            transactionWithCategory.transaction.dateCreated.toString(),
+        "income": (transactionWithCategory) =>
+            transactionWithCategory.transaction.income.toString(),
+        "type": (transactionWithCategory) =>
+            transactionWithCategory.transaction.type.toString(),
+        "category name": (transactionWithCategory) =>
+            transactionWithCategory.category.name,
+        "subcategory name": (transactionWithCategory) =>
+            transactionWithCategory.subCategory?.name ?? "",
+        "color": (transactionWithCategory) =>
+            transactionWithCategory.category.colour ?? "",
+        "icon": (transactionWithCategory) =>
+            transactionWithCategory.category.iconName ?? "",
+        "emoji": (transactionWithCategory) =>
+            transactionWithCategory.category.emojiIconName ?? "",
+        "budget": (transactionWithCategory) =>
+            transactionWithCategory.budget?.name ?? "",
+        "objective": (transactionWithCategory) =>
+            transactionWithCategory.objective?.name ?? "",
+        "paid": (transactionWithCategory) =>
+            transactionWithCategory.transaction.paid.toString(),
+      };
+      Map<String, String> outMap =
+          createRowOutput(transactionWithCategory, lookups);
+
+      output.add(outMap);
+    }
+
+    List<List<dynamic>> csvData = [];
+    csvData.add(output.first.keys.toList()); // Add first row headers
+    csvData.addAll(output.map((map) => map.values.toList()));
+    // print(csvData);
+    String csv = ListToCsvConverter().convert(csvData);
+
+    String fileName;
+    if (dateTimeRange != null) {
+      fileName = "cashew-" +
+          (DateTime.now().millisecondsSinceEpoch).toString() +
+          "-" +
+          dateTimeRange.start.year.toString() +
+          "-" +
+          dateTimeRange.start.month.toString() +
+          "-" +
+          dateTimeRange.start.day.toString() +
+          "-to-" +
+          dateTimeRange.end.year.toString() +
+          "-" +
+          dateTimeRange.end.month.toString() +
+          "-" +
+          dateTimeRange.end.day.toString() +
+          ".csv";
+    } else {
+      fileName =
+          "cashew-" + cleanFileNameString(DateTime.now().toString()) + ".csv";
+    }
+
+    await saveCSV(boxContext: boxContext, csv: csv, fileName: fileName);
+  });
+}
+
 class ExportCSV extends StatelessWidget {
   const ExportCSV({super.key});
 
@@ -98,9 +193,10 @@ class ExportCSV extends StatelessWidget {
     required DateTimeRange? dateTimeRange,
     required List<String>? selectedWalletPks,
   }) async {
-    await openLoadingPopupTryCatch(() async {
-      List<Map<String, String>> output = [];
-      List<TransactionWithCategory> transactions = await database
+    await exportTransactionsToCSV(
+      boxContext: boxContext,
+      dateTimeRange: dateTimeRange,
+      getTransactions: () => database
           .getAllTransactionsWithCategoryWalletBudgetObjectiveSubCategory(
         (tbl) =>
             database.onlyShowBasedOnWalletFks(tbl, selectedWalletPks) &
@@ -111,88 +207,8 @@ class ExportCSV extends StatelessWidget {
               dateTimeRange?.end,
               null,
             ),
-      );
-      if (transactions.length <= 0) {
-        openSnackbar(SnackbarMessage(
-          title: "no-transactions-within-time-range".tr().capitalizeFirstofEach,
-          icon: appStateSettings["outlinedIcons"]
-              ? Icons.warning_outlined
-              : Icons.warning_rounded,
-        ));
-        return;
-      }
-      for (TransactionWithCategory transactionWithCategory in transactions) {
-        Map<
-            String,
-            String Function(
-                TransactionWithCategory transactionWithCategory)> lookups = {
-          "account": (transactionWithCategory) =>
-              transactionWithCategory.wallet?.name ?? "",
-          "amount": (transactionWithCategory) =>
-              transactionWithCategory.transaction.amount.toString(),
-          "currency": (transactionWithCategory) =>
-              (transactionWithCategory.wallet?.currency ?? "").allCaps,
-          "title": (transactionWithCategory) =>
-              transactionWithCategory.transaction.name,
-          "note": (transactionWithCategory) =>
-              transactionWithCategory.transaction.note,
-          "date": (transactionWithCategory) =>
-              transactionWithCategory.transaction.dateCreated.toString(),
-          "income": (transactionWithCategory) =>
-              transactionWithCategory.transaction.income.toString(),
-          "type": (transactionWithCategory) =>
-              transactionWithCategory.transaction.type.toString(),
-          "category name": (transactionWithCategory) =>
-              transactionWithCategory.category.name,
-          "subcategory name": (transactionWithCategory) =>
-              transactionWithCategory.subCategory?.name ?? "",
-          "color": (transactionWithCategory) =>
-              transactionWithCategory.category.colour ?? "",
-          "icon": (transactionWithCategory) =>
-              transactionWithCategory.category.iconName ?? "",
-          "emoji": (transactionWithCategory) =>
-              transactionWithCategory.category.emojiIconName ?? "",
-          "budget": (transactionWithCategory) =>
-              transactionWithCategory.budget?.name ?? "",
-          "objective": (transactionWithCategory) =>
-              transactionWithCategory.objective?.name ?? "",
-        };
-        Map<String, String> outMap =
-            createRowOutput(transactionWithCategory, lookups);
-
-        output.add(outMap);
-      }
-
-      List<List<dynamic>> csvData = [];
-      csvData.add(output.first.keys.toList()); // Add first row headers
-      csvData.addAll(output.map((map) => map.values.toList()));
-      // print(csvData);
-      String csv = ListToCsvConverter().convert(csvData);
-
-      String fileName;
-      if (dateTimeRange != null) {
-        fileName = "cashew-" +
-            (DateTime.now().millisecondsSinceEpoch).toString() +
-            "-" +
-            dateTimeRange.start.year.toString() +
-            "-" +
-            dateTimeRange.start.month.toString() +
-            "-" +
-            dateTimeRange.start.day.toString() +
-            "-to-" +
-            dateTimeRange.end.year.toString() +
-            "-" +
-            dateTimeRange.end.month.toString() +
-            "-" +
-            dateTimeRange.end.day.toString() +
-            ".csv";
-      } else {
-        fileName =
-            "cashew-" + cleanFileNameString(DateTime.now().toString()) + ".csv";
-      }
-
-      await saveCSV(boxContext: boxContext, csv: csv, fileName: fileName);
-    });
+      ),
+    );
   }
 
   @override
