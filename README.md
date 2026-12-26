@@ -207,6 +207,9 @@ Android additionally needs `budget/android/app/google-services.json` (copy from
 `google-services.json.example`), and iOS needs `budget/ios/Runner/GoogleService-Info.plist`.
 Both are gitignored for the same reason.
 
+The web build has no Firebase or Google IDs of its own either. `GOOGLE_CLIENT_ID_WEB` is the OAuth
+web client ID for Google login. `firebase deploy` uses the project in `budget/.firebaserc`.
+
 Builds without these still compile, but anything that touches Firebase — Google login, shared
 budgets, cloud sync — will not work.
 
@@ -242,7 +245,7 @@ from the Flutter libs package.
 Practical consequences:
 
 - Android needs the NDK version pinned above.
-- Desktop builds need a working native toolchain (`ninja-build` + `libgtk-3-dev` on Linux;
+- Desktop builds need a working native toolchain (`ninja-build` + `libgtk-3-dev` + `libsecret-1-dev` on Linux;
   Visual Studio with the C++ workload on Windows).
 - `flutter build windows` needs Developer Mode enabled on Windows, for symlink support.
 - If a build fails with a stale generated plugin registrant, run `flutter clean` before

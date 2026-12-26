@@ -10,6 +10,7 @@ import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:drift/isolate.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:budget/struct/cloudBackupPassphrase.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/widgets/navigationFramework.dart';
@@ -39,7 +40,6 @@ Future<bool> initializeSettings() async {
       print("Settings were loaded from backup, trying to restore");
       String storedSettings = (await database.getSettings()).settingsJSON;
       await sharedPreferences.setString('userSettings', storedSettings);
-      print(storedSettings);
       userSettings = json.decode(storedSettings);
       //we need to load any defaults to migrate if on an older version backup restores
       //Set to defaults if a new setting is added, but no entry saved
@@ -78,6 +78,8 @@ Future<bool> initializeSettings() async {
   appStateSettings = userSettings;
   print(
       "App settings loaded: if logging is enabled, logs will now be captured");
+
+  final bool passphraseMigrated = await migrateCloudBackupPassphrase();
 
   // Do some actions based on loaded settings
   if (appStateSettings["accentSystemColor"] == true) {
@@ -135,6 +137,15 @@ Future<bool> initializeSettings() async {
   // save settings
   await sharedPreferences.setString(
       "userSettings", json.encode(appStateSettings));
+
+  if (passphraseMigrated) {
+    // The settings copy inside the database may still hold the plain text
+    try {
+      await backupSettings();
+    } catch (e) {
+      print("Could not update the settings entry in the db: " + e.toString());
+    }
+  }
 
   try {
     globalCollapsedFutureID.value = (jsonDecode(
@@ -320,10 +331,23 @@ Future<void> resetLanguageToSystem(BuildContext context) async {
   );
 }
 
+/// The settings copy in the database leaves the device in every export, backup
+/// and sync, so it must not contain the cloud backup passphrase. It is only
+/// still in the settings if it could not be moved to secure storage.
+String removeSecretsFromSettingsJSON(String settingsJSON) {
+  final Map<String, dynamic> settings = json.decode(settingsJSON);
+  if ((settings[legacyCloudBackupPassphraseSetting] ?? "") == "") {
+    return settingsJSON;
+  }
+  settings[legacyCloudBackupPassphraseSetting] = "";
+  return json.encode(settings);
+}
+
 // Backup user settings by creating an entry in the db
 Future backupSettings() async {
   String userSettings = sharedPreferences.getString('userSettings') ?? "";
   if (userSettings == "") throw ("No settings stored");
+  userSettings = removeSecretsFromSettingsJSON(userSettings);
   await database.createOrUpdateSettings(
     AppSetting(
       settingsPk: 0,
