@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:budget/database/binary_string_conversion.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/struct/cloudBackupPassphrase.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/encryptedBackup.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
@@ -121,6 +122,25 @@ Future<bool> createSyncBackup(
     hasSignedIn = true;
   }
   if (hasSignedIn == false) {
+    if (changeMadeSync)
+      loadingIndeterminateKey.currentState?.setVisibility(false);
+    return false;
+  }
+
+  // The current sync file is deleted below before the new one is uploaded, so
+  // stop here if the new one can not be encrypted as requested.
+  try {
+    await getCloudBackupPassphrase();
+  } catch (e) {
+    openSnackbar(
+      SnackbarMessage(
+        title: "syncing-failed".tr(),
+        description: e.toString(),
+        icon: appStateSettings["outlinedIcons"]
+            ? Icons.sync_problem_outlined
+            : Icons.sync_problem_rounded,
+      ),
+    );
     if (changeMadeSync)
       loadingIndeterminateKey.currentState?.setVisibility(false);
     return false;

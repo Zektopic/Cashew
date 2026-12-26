@@ -38,11 +38,36 @@ void main() {
       expect(sanitizeCsvField('non-breaking'), equals('non-breaking'));
     });
 
-    test('a negative amount is quoted, which is intended', () {
-      // Worth pinning: "-12.34" starts with '-', so it is exported as "'-12.34".
-      // That is deliberate — the guard cannot distinguish a negative number
-      // from a formula, and mangling one cell is preferable to executing it.
-      expect(sanitizeCsvField('-12.34'), equals("'-12.34"));
+    test('negative numbers stay numbers, so spreadsheets can add them up', () {
+      for (final String number in ['-12.34', '-5', '-0.5', '-1e-7']) {
+        expect(sanitizeCsvField(number), equals(number));
+      }
+      expect(sanitizeCsvField('-1.0E+21'), equals('-1.0E+21'));
+    });
+
+    test('only complete plain numbers are exempt', () {
+      for (final String entry in [
+        '-1+cmd|calc', '-12.34 =A1', '-', '--5', '+5', '-5\n=A1', ' =A1', '-A1',
+      ]) {
+        expect(sanitizeCsvField(entry), equals("'" + entry));
+      }
+    });
+  });
+
+  group('unsanitizeCsvField', () {
+    test('import returns exactly what was exported', () {
+      for (final String entry in [
+        '', 'Groceries', '-12.34', '-refund', '+94 11 234', '=A1', '@home',
+        '\tx', ' -x', "'90s party", "'", "''", "'-x", "''=x", "'-5", '-5',
+        "don't",
+      ]) {
+        expect(unsanitizeCsvField(sanitizeCsvField(entry)), equals(entry),
+            reason: 'entry: $entry');
+      }
+    });
+
+    test('reads negative amounts exported by older versions', () {
+      expect(unsanitizeCsvField("'-12.34"), equals('-12.34'));
     });
   });
 

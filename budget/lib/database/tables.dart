@@ -3411,7 +3411,7 @@ class FinanceDatabase extends _$FinanceDatabase {
         ? []
         : await (select(
             categories,
-          )..where((t) => categoryPks.isEmpty ? Constant(false) : t.categoryPk.isIn(categoryPks))).get();
+          )..where((t) => t.categoryPk.isIn(categoryPks))).get();
     Map<String, TransactionCategory> categoryMap = {
       for (var c in fetchedCategories) c.categoryPk: c,
     };
@@ -3767,7 +3767,7 @@ class FinanceDatabase extends _$FinanceDatabase {
       await batch((batch) {
         batch.deleteWhere(
           associatedTitles,
-          (t) => titlesToDelete.isEmpty ? Constant(false) : t.associatedTitlePk.isIn(titlesToDelete),
+          (t) => t.associatedTitlePk.isIn(titlesToDelete),
         );
       });
       print("Removed " + titlesToDelete.length.toString() + " titles");
@@ -4818,7 +4818,7 @@ class FinanceDatabase extends _$FinanceDatabase {
                     ? onlyShowMainCategoryListing(c)
                     : (mainCategoryPks.isEmpty
                           ? Constant(false)
-                          : (mainCategoryPks.isEmpty ? Constant(false) : c.mainCategoryPk.isIn(mainCategoryPks)))) &
+                          : (c.mainCategoryPk.isIn(mainCategoryPks)))) &
                 (selectedIncome == true
                     ? c.income.equals(true) & c.categoryPk.equals("0").not()
                     : selectedIncome == false
@@ -5101,7 +5101,7 @@ class FinanceDatabase extends _$FinanceDatabase {
                     ? Constant(true)
                     : ((categoryFks ?? []).isEmpty
                           ? Constant(false)
-                          : ((categoryFks ?? []).isEmpty ? Constant(false) : c.categoryPk.isIn(categoryFks ?? []))))),
+                          : (c.categoryPk.isIn(categoryFks ?? []))))),
           )
           ..orderBy([(c) => OrderingTerm.asc(c.order)])
           ..limit(limit ?? DEFAULT_LIMIT, offset: offset ?? DEFAULT_OFFSET))
@@ -5484,14 +5484,14 @@ class FinanceDatabase extends _$FinanceDatabase {
 
   Future forceDeleteBudgets(List<String> budgetPks) async {
     if (budgetPks.isEmpty) return;
-    return (delete(budgets)..where((t) => budgetPks.isEmpty ? Constant(false) : t.budgetPk.isIn(budgetPks))).go();
+    return (delete(budgets)..where((t) => t.budgetPk.isIn(budgetPks))).go();
   }
 
   Future forceDeleteObjectives(List<String> objectivePks) async {
     if (objectivePks.isEmpty) return;
     return (delete(
       objectives,
-    )..where((t) => objectivePks.isEmpty ? Constant(false) : t.objectivePk.isIn(objectivePks))).go();
+    )..where((t) => t.objectivePk.isIn(objectivePks))).go();
   }
 
   Future deleteCategoryBudgetLimit(String categoryLimitPk) async {
@@ -6122,7 +6122,7 @@ class FinanceDatabase extends _$FinanceDatabase {
         wanderingCategoryLimitsKeys,
       );
       await (delete(categoryBudgetLimits)
-            ..where((t) => wanderingCategoryLimitsKeys.isEmpty ? Constant(false) : t.categoryLimitPk.isIn(wanderingCategoryLimitsKeys)))
+            ..where((t) => t.categoryLimitPk.isIn(wanderingCategoryLimitsKeys)))
           .go();
       print("Deleted wandering spending limits with no category");
     }
@@ -6147,7 +6147,7 @@ class FinanceDatabase extends _$FinanceDatabase {
       );
       await (delete(
         categoryBudgetLimits,
-      )..where((t) => wanderingBudgetLimitsKeys.isEmpty ? Constant(false) : t.categoryLimitPk.isIn(wanderingBudgetLimitsKeys))).go();
+      )..where((t) => t.categoryLimitPk.isIn(wanderingBudgetLimitsKeys))).go();
       print("Deleted wandering spending limits with no budget");
     }
 
@@ -6168,7 +6168,7 @@ class FinanceDatabase extends _$FinanceDatabase {
       );
       await (delete(
         categoryBudgetLimits,
-      )..where((t) => duplicatedCategoryLimits.isEmpty ? Constant(false) : t.categoryLimitPk.isIn(duplicatedCategoryLimits))).go();
+      )..where((t) => t.categoryLimitPk.isIn(duplicatedCategoryLimits))).go();
       print(
         "Deleted wandering spending limits that duplicate a budget AND category id",
       );
@@ -6822,7 +6822,7 @@ class FinanceDatabase extends _$FinanceDatabase {
     Expression<bool> memberIncluded = memberTransactionFilters == null
         ? Constant(true)
         : (tbl.sharedKey.isNotNull() &
-                  (memberTransactionFilters == null || memberTransactionFilters.isEmpty
+                  (memberTransactionFilters.isEmpty
                       ? Constant(false)
                       : tbl.transactionOwnerEmail.isIn(
                           memberTransactionFilters,
@@ -7058,22 +7058,17 @@ class FinanceDatabase extends _$FinanceDatabase {
   ) {
     if ((categoryFks ?? []).length <= 0) categoryFks = null;
     if ((categoryFksExclude ?? []).length <= 0) categoryFksExclude = null;
-    return categoryFks == null && categoryFksExclude == null
-        ? tbl.categoryFk.isNotNull()
-        : categoryFks != null && categoryFksExclude == null
-        ? (categoryFks == null || categoryFks.isEmpty
-              ? Constant(false)
-              : tbl.categoryFk.isIn(categoryFks))
-        : categoryFks == null && categoryFksExclude != null
-        ? (categoryFksExclude == null || categoryFksExclude.isEmpty
-              ? Constant(true)
-              : tbl.categoryFk.isNotIn(categoryFksExclude))
-        : ((categoryFks ?? []).isEmpty
-                  ? Constant(false)
-                  : tbl.categoryFk.isIn(categoryFks ?? [])) &
-              ((categoryFksExclude ?? []).isEmpty
-                  ? Constant(true)
-                  : tbl.categoryFk.isNotIn(categoryFksExclude ?? []));
+    if (categoryFks == null && categoryFksExclude == null) {
+      return tbl.categoryFk.isNotNull();
+    }
+    // tbl is dynamic, and "&" only exists on typed expressions
+    final Expression<bool> included = categoryFks == null
+        ? Constant(true)
+        : tbl.categoryFk.isIn(categoryFks);
+    final Expression<bool> notExcluded = categoryFksExclude == null
+        ? Constant(true)
+        : tbl.categoryFk.isNotIn(categoryFksExclude);
+    return included & notExcluded;
   }
 
   bool isInCategoryCheck(
@@ -7234,14 +7229,14 @@ class FinanceDatabase extends _$FinanceDatabase {
     List<String?>? budgetFks,
   ) {
     return budgetFks != null && budgetFks.contains(null) && budgetFks.length > 1
-        ? (budgetFks.isEmpty ? Constant(false) : tbl.sharedReferenceBudgetPk.isIn(
+        ? (tbl.sharedReferenceBudgetPk.isIn(
                 budgetFks.map((value) => value ?? "0").toList(),
               )) |
               tbl.sharedReferenceBudgetPk.isNull()
         : (budgetFks ?? []).contains(null)
         ? tbl.sharedReferenceBudgetPk.isNull()
         : (budgetFks != null && budgetFks.length > 0
-              ? (budgetFks.isEmpty ? Constant(false) : tbl.sharedReferenceBudgetPk.isIn(
+              ? (tbl.sharedReferenceBudgetPk.isIn(
                   budgetFks.map((value) => value ?? "0").toList(),
                 ))
               : Constant(true));
@@ -7265,14 +7260,14 @@ class FinanceDatabase extends _$FinanceDatabase {
     return objectiveFks != null &&
             objectiveFks.contains(null) &&
             objectiveFks.length > 1
-        ? (objectiveFks.isEmpty ? Constant(false) : tbl.objectiveFk.isIn(
+        ? (tbl.objectiveFk.isIn(
                 objectiveFks.map((value) => value ?? "0").toList(),
               )) |
               tbl.objectiveFk.isNull()
         : (objectiveFks ?? []).contains(null)
         ? tbl.objectiveFk.isNull()
         : (objectiveFks != null && objectiveFks.length > 0
-              ? (objectiveFks.isEmpty ? Constant(false) : tbl.objectiveFk.isIn(
+              ? (tbl.objectiveFk.isIn(
                   objectiveFks.map((value) => value ?? "0").toList(),
                 ))
               : Constant(true));
@@ -7295,14 +7290,14 @@ class FinanceDatabase extends _$FinanceDatabase {
     return objectiveLoanFks != null &&
             objectiveLoanFks.contains(null) &&
             objectiveLoanFks.length > 1
-        ? (objectiveLoanFks.isEmpty ? Constant(false) : tbl.objectiveLoanFk.isIn(
+        ? (tbl.objectiveLoanFk.isIn(
                 objectiveLoanFks.map((value) => value ?? "0").toList(),
               )) |
               isNotLoanTransaction
         : (objectiveLoanFks ?? []).contains(null)
         ? isNotLoanTransaction
         : (objectiveLoanFks != null && objectiveLoanFks.length > 0
-              ? (objectiveLoanFks.isEmpty ? Constant(false) : tbl.objectiveLoanFk.isIn(
+              ? (tbl.objectiveLoanFk.isIn(
                   objectiveLoanFks.map((value) => value ?? "0").toList(),
                 ))
               : Constant(true));
@@ -8449,7 +8444,7 @@ class FinanceDatabase extends _$FinanceDatabase {
     if (transactionPks.isEmpty) return Future.value([]);
     return (select(
       transactions,
-    )..where((t) => transactionPks.isEmpty ? Constant(false) : t.transactionPk.isIn(transactionPks))).get();
+    )..where((t) => t.transactionPk.isIn(transactionPks))).get();
   }
 
   Future<List<Transaction>> getTransactionsSortedFromPk(
@@ -8457,7 +8452,7 @@ class FinanceDatabase extends _$FinanceDatabase {
   ) {
     if (transactionPks.isEmpty) return Future.value([]);
     return (select(transactions)
-          ..where((t) => transactionPks.isEmpty ? Constant(false) : t.transactionPk.isIn(transactionPks))
+          ..where((t) => t.transactionPk.isIn(transactionPks))
           ..orderBy([(t) => OrderingTerm.desc(t.dateCreated)]))
         .get();
   }
@@ -8525,7 +8520,7 @@ class FinanceDatabase extends _$FinanceDatabase {
       await batch((batch) {
         batch.deleteWhere(
           associatedTitles,
-          (t) => wanderingTitles.isEmpty ? Constant(false) : t.associatedTitlePk.isIn(wanderingTitles),
+          (t) => t.associatedTitlePk.isIn(wanderingTitles),
         );
       });
       print(

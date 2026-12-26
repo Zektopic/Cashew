@@ -39,18 +39,29 @@ Future saveCSV(
 /// characters, so a transaction titled "=HYPERLINK(...)" would run when the
 /// exported file is opened. Prefixing with a single quote forces the value to
 /// be read as text.
+// Spreadsheets run cells starting with these as formulas
+final RegExp _csvFormulaStart = RegExp(r'^(?:[\t\r\n]|\s*[=+\-@])');
+// ...except plain negative numbers, which are just numbers
+final RegExp _csvPlainNumber = RegExp(r'^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$');
+final RegExp _leadingApostrophes = RegExp("^'+");
+
+bool _looksLikeCsvFormula(String entry) =>
+    _csvFormulaStart.hasMatch(entry.replaceFirst(_leadingApostrophes, ""));
+
+/// Stops spreadsheets from running [entry] as a formula, by starting it with an
+/// apostrophe. Plain numbers are left alone so that negative amounts stay
+/// numbers. [unsanitizeCsvField] reverses this exactly.
 String sanitizeCsvField(String entry) {
-  final String trimmed = entry.trimLeft();
-  if (trimmed.startsWith('=') ||
-      trimmed.startsWith('+') ||
-      trimmed.startsWith('-') ||
-      trimmed.startsWith('@') ||
-      entry.startsWith('\t') ||
-      entry.startsWith('\r') ||
-      entry.startsWith('\n')) {
-    return "'" + entry;
-  }
-  return entry;
+  if (_csvPlainNumber.hasMatch(entry)) return entry;
+  return _looksLikeCsvFormula(entry) ? "'" + entry : entry;
+}
+
+/// Removes the apostrophe added by [sanitizeCsvField] when importing. Other
+/// apostrophes, such as in "'90s party", are kept.
+String unsanitizeCsvField(String entry) {
+  return entry.startsWith("'") && _looksLikeCsvFormula(entry)
+      ? entry.substring(1)
+      : entry;
 }
 
 Map<String, String> createRowOutput(

@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'package:budget/struct/cloudBackupPassphrase.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/main.dart';
 import 'package:budget/pages/accountsPage.dart';
@@ -1004,7 +1005,11 @@ class AboutDeepLinking extends StatelessWidget {
 // Note that this is different than forceDeleteDB()
 Future clearDatabase(BuildContext context) async {
   openLoadingPopup(context);
-  await Future.wait([database.deleteEverything(), sharedPreferences.clear()]);
+  await Future.wait([
+    database.deleteEverything(),
+    sharedPreferences.clear(),
+    deleteCloudBackupPassphrase(),
+  ]);
   await database.close();
   popRoute(context);
   restartAppPopup(context);

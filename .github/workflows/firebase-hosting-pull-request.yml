@@ -25,7 +25,8 @@ jobs:
     # The `secrets` context is not available in a step-level `if`, and using it
     # there makes the whole workflow invalid. Hoist it into env instead.
     env:
-      FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_BUDGET_APP_FLUTTER }}
+      FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      FIREBASE_CONFIG_JSON: ${{ secrets.FIREBASE_CONFIG_JSON }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -39,7 +40,13 @@ jobs:
         working-directory: budget
         run: |
           flutter pub get
-          flutter build web
+          if [ -n "$FIREBASE_CONFIG_JSON" ]; then
+            printf '%s' "$FIREBASE_CONFIG_JSON" > firebase_config.json
+            flutter build web --dart-define-from-file=firebase_config.json
+            rm -f firebase_config.json
+          else
+            flutter build web
+          fi
 
       - name: Deploy preview
         if: github.event_name == 'pull_request' && env.FIREBASE_SERVICE_ACCOUNT != ''
@@ -49,5 +56,5 @@ jobs:
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ env.FIREBASE_SERVICE_ACCOUNT }}
-          projectId: budget-app-flutter
-          target: budget-app-flutter
+          projectId: cashew-budget-app-23736
+          entryPoint: budget
