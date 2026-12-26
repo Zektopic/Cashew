@@ -3,11 +3,13 @@ import 'package:budget/pages/addBudgetPage.dart';
 import 'package:budget/pages/homePage/homePageLineGraph.dart';
 import 'package:budget/pages/objectivesListPage.dart';
 import 'package:budget/pages/transactionFilters.dart';
+import 'package:budget/struct/containsFilter.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/firebaseAuthGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/shareBudget.dart';
 import 'package:budget/struct/syncClient.dart';
+import 'package:budget/struct/transactionSort.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/periodCyclePicker.dart';
 import 'package:budget/widgets/walletEntry.dart';
@@ -1612,6 +1614,7 @@ class FinanceDatabase extends _$FinanceDatabase {
     SearchFilters? searchFilters,
     int? limit,
     Budget? budget,
+    TransactionSort sort = TransactionSort.dateNewest,
   }) {
     final $CategoriesTable subCategories = alias(categories, 'subCategories');
     final $ObjectivesTable objectiveLoans = alias(objectives, 'objectiveLoans');
@@ -1656,8 +1659,7 @@ class FinanceDatabase extends _$FinanceDatabase {
             //           t.paid.equals(false),
             //       mode: OrderingMode.desc,
             //     ),
-            OrderingTerm.desc(transactions.dateCreated),
-            OrderingTerm.desc(transactions.dateTimeModified),
+            ...getTransactionOrdering(sort, transactions, categories),
           ])
           ..where(
             // Should match that of getTransactionCategoryWithDay
@@ -2792,44 +2794,56 @@ class FinanceDatabase extends _$FinanceDatabase {
 
   Future<List<TransactionWithCategory>>
   getAllTransactionsWithCategoryWalletBudgetObjectiveSubCategory(
-    Expression<bool> Function($TransactionsTable) filter,
-  ) async {
+    Expression<bool> Function($TransactionsTable) filter, {
+    SearchFilters? searchFilters,
+    TransactionSort sort = TransactionSort.dateNewest,
+  }) async {
     final subCategories = alias(categories, 'subCategories');
     final $ObjectivesTable objectiveLoans = alias(objectives, 'objectiveLoans');
     final query =
-        (select(transactions)
-              ..where(filter)
-              ..orderBy([(t) => OrderingTerm.desc(t.dateCreated)]))
-            .join([
-              innerJoin(
-                categories,
-                categories.categoryPk.equalsExp(transactions.categoryFk),
+        (select(transactions)..where(filter)).join([
+            innerJoin(
+              categories,
+              categories.categoryPk.equalsExp(transactions.categoryFk),
+            ),
+            innerJoin(
+              wallets,
+              wallets.walletPk.equalsExp(transactions.walletFk),
+            ),
+            leftOuterJoin(
+              budgets,
+              budgets.budgetPk.equalsExp(transactions.sharedReferenceBudgetPk),
+            ),
+            leftOuterJoin(
+              objectives,
+              objectives.objectivePk.equalsExp(transactions.objectiveFk),
+            ),
+            leftOuterJoin(
+              objectiveLoans,
+              objectiveLoans.objectivePk.equalsExp(
+                transactions.objectiveLoanFk,
               ),
-              innerJoin(
-                wallets,
-                wallets.walletPk.equalsExp(transactions.walletFk),
-              ),
-              leftOuterJoin(
-                budgets,
-                budgets.budgetPk.equalsExp(
-                  transactions.sharedReferenceBudgetPk,
-                ),
-              ),
-              leftOuterJoin(
-                objectives,
-                objectives.objectivePk.equalsExp(transactions.objectiveFk),
-              ),
-              leftOuterJoin(
-                objectiveLoans,
-                objectiveLoans.objectivePk.equalsExp(
-                  transactions.objectiveLoanFk,
-                ),
-              ),
-              leftOuterJoin(
-                subCategories,
-                subCategories.categoryPk.equalsExp(transactions.subCategoryFk),
-              ),
-            ]);
+            ),
+            leftOuterJoin(
+              subCategories,
+              subCategories.categoryPk.equalsExp(transactions.subCategoryFk),
+            ),
+          ])
+          ..orderBy(getTransactionOrdering(sort, transactions, categories));
+
+    if (searchFilters != null) {
+      query.where(
+        onlyShowIfFollowsSearchFilters(
+          transactions,
+          searchFilters,
+          joinedWithSubcategoriesTable: subCategories,
+          joinedWithBudgets: true,
+          joinedWithCategories: true,
+          joinedWithObjectives: true,
+          joinedWithObjectiveLoans: objectiveLoans,
+        ),
+      );
+    }
 
     final rows = await query.get();
 
@@ -6676,27 +6690,15 @@ class FinanceDatabase extends _$FinanceDatabase {
       withObjectives: joinedWithObjectives,
     );
 
-    Expression<bool> isInTitleContains =
-        searchFilters.titleContains == null || searchFilters.titleContains == ""
-        ? Constant(true)
-        : Constant(false);
+    Expression<bool> isInTitleContains = _matchesContainsFilter(
+      tbl.name,
+      parseContainsFilter(searchFilters.titleContains, commaMeansOr: true),
+    );
 
-    if (searchFilters.titleContains != null) {
-      String stringToSplit = searchFilters.titleContains ?? "";
-      if (stringToSplit.endsWith(",")) {
-        stringToSplit = stringToSplit.substring(0, stringToSplit.length - 1);
-      }
-      for (String titleContain in stringToSplit.split(", ")) {
-        isInTitleContains |= tbl.name
-            .collate(Collate.noCase)
-            .like("%" + titleContain + "%");
-      }
-    }
-
-    String? noteContains = searchFilters.noteContains;
-    Expression<bool> isInNoteContains = noteContains == null
-        ? Constant(true)
-        : tbl.note.collate(Collate.noCase).like("%" + noteContains + "%");
+    Expression<bool> isInNoteContains = _matchesContainsFilter(
+      tbl.note,
+      parseContainsFilter(searchFilters.noteContains),
+    );
 
     return isInWalletPks &
         isInCategoryPks &
@@ -6716,6 +6718,21 @@ class FinanceDatabase extends _$FinanceDatabase {
         isMethodAdded &
         isInTitleContains &
         isInNoteContains;
+  }
+
+  // See parseContainsFilter for the meaning of the nested lists
+  Expression<bool> _matchesContainsFilter(
+    Expression<String> column,
+    List<List<String>> filter,
+  ) {
+    if (filter.isEmpty) return Constant(true);
+    return Expression.or([
+      for (final List<String> group in filter)
+        Expression.and([
+          for (final String term in group)
+            column.collate(Collate.noCase).like("%" + term + "%"),
+        ]),
+    ]);
   }
 
   Expression<bool> onlyShowTransactionBasedOnSearchQuery(

@@ -13,6 +13,7 @@ import 'package:budget/pages/sharedBudgetSettings.dart';
 import 'package:budget/pages/transactionsListPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/navBarIconsData.dart';
+import 'package:budget/struct/recurrence.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/upcomingTransactionsFunctions.dart';
 import 'package:budget/struct/uploadAttachment.dart';
@@ -1321,7 +1322,10 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                         selectedRecurrence,
                                         selectedRecurrenceEnum,
                                         selectedRecurrenceDisplay,
+                                        selectedPeriodLength,
                                       ) {
+                                        this.selectedPeriodLength =
+                                            selectedPeriodLength;
                                         this.selectedRecurrence =
                                             selectedRecurrence;
                                         this.selectedRecurrenceEnum =
@@ -4801,6 +4805,7 @@ Future<void> selectRecurrence({
     String selectedRecurrence,
     BudgetReoccurence selectedRecurrenceEnum,
     String selectedRecurrenceDisplay,
+    int selectedPeriodLength,
   ),
 }) async {
   openBottomSheet(
@@ -4808,24 +4813,27 @@ Future<void> selectRecurrence({
     PopupFramework(
       title: "select-period".tr(),
       child: RadioItems(
-        items: ["Daily", "Weekly", "Monthly", "Yearly"],
-        initial: selectedRecurrence,
+        items: repeatOptionsWithPresets,
+        initial:
+            getSelectedRepeatOption(selectedRecurrence, selectedPeriodLength),
         displayFilter: (item) {
           return item.toString().toLowerCase().tr();
         },
         onChanged: (value) {
-          String selectedRecurrence = value;
-          BudgetReoccurence selectedRecurrenceEnum = enumRecurrence[value];
-          String selectedRecurrenceDisplay;
-          if (selectedPeriodLength == 1) {
-            selectedRecurrenceDisplay = nameRecurrence[value].toString().tr();
-          } else {
-            selectedRecurrenceDisplay = namesRecurrence[value].toString().tr();
-          }
+          final (:recurrence, :periodLength) = resolveRepeatOption(
+            option: value,
+            currentRecurrence: selectedRecurrence,
+            currentPeriodLength: selectedPeriodLength,
+          );
           onChanged(
-            selectedRecurrence,
-            selectedRecurrenceEnum,
-            selectedRecurrenceDisplay,
+            recurrence,
+            enumRecurrence[recurrence],
+            (periodLength == 1
+                    ? nameRecurrence[recurrence]
+                    : namesRecurrence[recurrence])
+                .toString()
+                .tr(),
+            periodLength,
           );
           popRoute(context);
         },

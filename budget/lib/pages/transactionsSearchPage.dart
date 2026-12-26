@@ -1,8 +1,11 @@
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/transactionFilters.dart';
+import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/transactionSort.dart';
+import 'package:budget/widgets/exportCSV.dart';
 import 'package:budget/widgets/fab.dart';
 import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/openPopup.dart';
@@ -15,8 +18,10 @@ import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntries.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
+import 'package:budget/widgets/transactionSortPicker.dart';
 import 'package:budget/widgets/util/debouncer.dart';
 import 'package:budget/widgets/util/showDatePicker.dart';
+import 'package:drift/drift.dart' show Constant;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:budget/colors.dart';
@@ -174,6 +179,35 @@ class TransactionsSearchPageState extends State<TransactionsSearchPage>
         dragDownToDismiss: true,
         onScroll: _scrollListener,
         title: "search".tr(),
+        actions: [
+          TransactionSortButton(
+            settingKey: "searchTransactionsSort",
+            onChanged: refreshState,
+          ),
+          Builder(builder: (boxContext) {
+            return IconButton(
+              tooltip: "export-results".tr(),
+              padding: EdgeInsetsDirectional.all(15),
+              onPressed: () => exportTransactionsToCSV(
+                boxContext: boxContext,
+                dateTimeRange: searchFilters.dateTimeRange,
+                // What is exported matches the list, including unpaid entries
+                getTransactions: () => database
+                    .getAllTransactionsWithCategoryWalletBudgetObjectiveSubCategory(
+                  (tbl) => Constant(true),
+                  searchFilters: searchFilters,
+                  sort: TransactionSort.fromSetting(
+                      appStateSettings["searchTransactionsSort"]),
+                ),
+              ),
+              icon: Icon(
+                appStateSettings["outlinedIcons"]
+                    ? Icons.file_download_outlined
+                    : Icons.file_download_rounded,
+              ),
+            );
+          }),
+        ],
         floatingActionButton: AnimateFABDelayed(
           fab: AddFAB(
             tooltip: "add-transaction".tr(),
@@ -344,6 +378,8 @@ class TransactionsSearchPageState extends State<TransactionsSearchPage>
               noResultsMessage: "no-transactions-found".tr(),
               noSearchResultsVariation: true,
               searchFilters: searchFilters,
+              sort: TransactionSort.fromSetting(
+                  appStateSettings["searchTransactionsSort"]),
               // limit: 250,
               noResultsExtraWidget: dateRangeWidget,
               totalCashFlowExtraWidget: Transform.translate(

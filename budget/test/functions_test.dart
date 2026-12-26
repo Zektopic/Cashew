@@ -369,8 +369,14 @@ void main() {
       expect(absoluteZeroString("-0"), "0");
     });
 
-    test('returns "-0.0" unmodified', () {
-      expect(absoluteZeroString("-0.0"), "-0.0");
+    test('removes the minus sign from a zero with decimals', () {
+      expect(absoluteZeroString("-0.0"), "0.0");
+      expect(absoluteZeroString("-0.00"), "0.00");
+    });
+
+    test('keeps the minus sign on small non-zero numbers', () {
+      expect(absoluteZeroString("-0.01"), "-0.01");
+      expect(absoluteZeroString("-0.10"), "-0.10");
     });
 
     test('returns "0" unmodified', () {

@@ -36,6 +36,61 @@ const int maxCsvImportStringLength = 25 * 1024 * 1024;
 const int maxCsvImportRows = 100000;
 const int maxCsvImportColumns = 200;
 
+/// Finds the character that separates the columns of [csv].
+///
+/// Spreadsheets in locales with a decimal comma save "CSV" files separated by
+/// semicolons, and some banks export tabs. The right separator is the one that
+/// splits the first rows into the same number of columns, so rows are compared
+/// instead of just counting characters: "Lunch, drinks; 5" has both.
+String detectCsvDelimiter(String csv) {
+  const List<String> candidates = [',', ';', '\t', '|'];
+  const int maxRows = 20;
+  final Map<String, List<int>> counts = {for (final c in candidates) c: []};
+  Map<String, int> row = {for (final c in candidates) c: 0};
+  bool insideQuotes = false;
+  bool rowHasText = false;
+
+  void endRow() {
+    if (rowHasText) {
+      for (final c in candidates) counts[c]!.add(row[c]!);
+    }
+    row = {for (final c in candidates) c: 0};
+    rowHasText = false;
+  }
+
+  for (int i = 0; i < csv.length; i++) {
+    final String char = csv[i];
+    if (char == '"') insideQuotes = !insideQuotes;
+    if (insideQuotes == false && char == '\n') {
+      endRow();
+      if (counts[',']!.length >= maxRows) break;
+      continue;
+    }
+    if (char.trim() != "") rowHasText = true;
+    if (insideQuotes == false && row.containsKey(char)) {
+      row[char] = row[char]! + 1;
+    }
+  }
+  endRow();
+
+  String best = ',';
+  int bestMatchingRows = 0;
+  int bestColumns = 0;
+  for (final c in candidates) {
+    // The header decides how many separators a row should have
+    final int expected = counts[c]!.firstOrNull ?? 0;
+    if (expected == 0) continue;
+    final int matchingRows = counts[c]!.where((n) => n == expected).length;
+    if (matchingRows > bestMatchingRows ||
+        (matchingRows == bestMatchingRows && expected > bestColumns)) {
+      best = c;
+      bestMatchingRows = matchingRows;
+      bestColumns = expected;
+    }
+  }
+  return best;
+}
+
 class ImportCSV extends StatefulWidget {
   const ImportCSV({Key? key}) : super(key: key);
 
@@ -169,6 +224,7 @@ class _ImportCSVState extends State<ImportCSV> {
       csvString = csvString.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
       List<List<String>> fileContents = CsvToListConverter().convert(
         csvString,
+        fieldDelimiter: detectCsvDelimiter(csvString),
         eol: '\n',
         shouldParseNumbers: false,
       );

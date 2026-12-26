@@ -6,6 +6,7 @@ import 'package:budget/pages/homePage/homePageHeatmap.dart';
 import 'package:budget/pages/homePage/homePageLineGraph.dart';
 import 'package:budget/pages/homePage/homePageNetWorth.dart';
 import 'package:budget/pages/homePage/homePageObjectives.dart';
+import 'package:budget/pages/homePage/homePageOverdueBanner.dart';
 import 'package:budget/pages/homePage/homePagePieChart.dart';
 import 'package:budget/pages/homePage/homePageWalletList.dart';
 import 'package:budget/pages/homePage/homePageWalletSwitcher.dart';
@@ -467,6 +468,7 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
                             ],
                           )
                         : SizedBox(height: 5),
+                    HomePageOverdueBanner(),
                     // Not full screen
                     if (enableDoubleColumn(context) != true) ...[
                       KeepAliveClientMixin(child: HomePageRatingBox()),

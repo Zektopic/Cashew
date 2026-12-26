@@ -187,6 +187,8 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "showPastSpendingTrajectory": false,
     "lastSynced": null,
     "font": "Avenir",
+    "fontScale": 1.0,
+    "dateFormat": "system", // see DateFormatOption
     "forceSmallHeader": false,
     "animationSpeed": 1.0,
     "logging": false,
@@ -206,6 +208,9 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "iOSAnimatedGoo": false,
     "expandedNavigationSidebar": true,
     "locale": "System", // the locale code or "System"
+    "searchTransactionsSort": "dateNewest", // see TransactionSort
+    "transactionsListPageSort": "dateNewest",
+    "showOverdueBanner": true,
     "firstDayOfWeek": -1, // -1: Locale/System, 0: Sunday, 1: Monday,
     "disableShadows": false,
     "showBillSplitterShortcut": false,

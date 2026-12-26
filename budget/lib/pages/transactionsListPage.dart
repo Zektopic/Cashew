@@ -1,7 +1,10 @@
+import 'package:budget/pages/calendarPage.dart';
+import 'package:budget/pages/homePage/homePageOverdueBanner.dart';
 import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/pages/upcomingOverdueTransactionsPage.dart';
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/transactionSort.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
@@ -16,6 +19,7 @@ import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntries.dart';
+import 'package:budget/widgets/transactionSortPicker.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -123,6 +127,8 @@ class TransactionsListPageState extends State<TransactionsListPage>
 
   @override
   Widget build(BuildContext context) {
+    final TransactionSort sort = TransactionSort.fromSetting(
+        appStateSettings["transactionsListPageSort"]);
     return PageFramework(
       title: "transactions".tr(),
       listID: pageId,
@@ -130,6 +136,22 @@ class TransactionsListPageState extends State<TransactionsListPage>
       selectedTransactionsAppBar: SelectedTransactionsAppBar(pageID: pageId),
       scrollbar: false,
       actions: [
+        IconButton(
+          tooltip: "calendar".tr(),
+          padding: EdgeInsetsDirectional.all(15),
+          onPressed: () {
+            pushRoute(context, CalendarPage());
+          },
+          icon: Icon(
+            appStateSettings["outlinedIcons"]
+                ? Icons.calendar_month_outlined
+                : Icons.calendar_month_rounded,
+          ),
+        ),
+        TransactionSortButton(
+          settingKey: "transactionsListPageSort",
+          onChanged: refreshState,
+        ),
         IconButton(
           tooltip: "filters".tr(),
           onPressed: () {
@@ -251,8 +273,10 @@ class TransactionsListPageState extends State<TransactionsListPage>
                               ),
                               TransactionEntries(
                                 searchFilters: searchFilters,
+                                sort: sort,
                                 renderType: appStateSettings["appAnimations"] !=
-                                        AppAnimations.all.index
+                                            AppAnimations.all.index ||
+                                        sort != TransactionSort.dateNewest
                                     ? TransactionEntriesRenderType
                                         .sliversNotSticky
                                     : TransactionEntriesRenderType
@@ -328,6 +352,7 @@ class TransactionsSettings extends StatelessWidget {
       children: [
         AutoPayTransactionsSetting(),
         MarkAsPaidOnDaySetting(),
+        OverdueBannerSetting(),
         NetSpendingDayTotalSetting(),
         ShowTransactionsMonthlySpendingSummarySettingToggle(),
         ShowTransactionsBalanceTransferTabSettingToggle(),

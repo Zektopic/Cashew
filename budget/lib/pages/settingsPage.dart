@@ -3,6 +3,7 @@ import 'package:budget/database/tables.dart' hide AppSettings;
 import 'package:budget/pages/aboutPage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/billSplitter.dart';
+import 'package:budget/pages/calendarPage.dart';
 import 'package:budget/pages/budgetsListPage.dart';
 import 'package:budget/pages/creditDebtTransactionsPage.dart';
 import 'package:budget/pages/editHomePage.dart';
@@ -316,6 +317,9 @@ class MorePages extends StatelessWidget {
                 ),
               ],
             ),
+          Row(
+            children: [Expanded(child: CalendarPageButton())],
+          ),
           if (hasSideNavigation == false)
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -717,6 +721,7 @@ class MoreOptionsPagePreferences extends StatelessWidget {
         HeaderHeightSetting(),
         OutlinedIconsSetting(),
         FontPickerSetting(),
+        FontScaleSetting(),
         AppAnimationSetting(),
         CountingNumberAnimationSetting(),
         IncreaseTextContrastSetting(),
@@ -736,6 +741,7 @@ class MoreOptionsPagePreferences extends StatelessWidget {
         SettingsHeader(title: "formatting".tr()),
         NumberFormattingSetting(),
         PercentagePrecisionSetting(),
+        DateFormatSetting(),
         Time24HourFormatSetting(),
         FirstDayOfWeekSetting(updateHomePage: true),
         NumberPadFormatSetting(),
@@ -1294,6 +1300,58 @@ class NumberFormattingSetting extends StatelessWidget {
           updateGlobalState: true,
           forceGlobalStateUpdate: originalSetting != newSetting,
         );
+      },
+    );
+  }
+}
+
+class FontScaleSetting extends StatelessWidget {
+  const FontScaleSetting({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final List<String> items = [
+      for (final double scale in fontScaleOptions) scale.toString()
+    ];
+    final String initial = getFontScaleSetting().toString();
+    return SettingsContainerDropdown(
+      title: "font-scale".tr(),
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.format_size_outlined
+          : Icons.format_size_rounded,
+      initial: initial,
+      items: items,
+      onChanged: (value) async {
+        await updateSettings("fontScale", double.parse(value),
+            updateGlobalState: true);
+      },
+      getLabel: (item) {
+        return (double.parse(item) * 100).round().toString() + "%";
+      },
+    );
+  }
+}
+
+class DateFormatSetting extends StatelessWidget {
+  const DateFormatSetting({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final DateTime example = DateTime(DateTime.now().year, 3, 15);
+    return SettingsContainerDropdown(
+      title: "date-format".tr(),
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.edit_calendar_outlined
+          : Icons.edit_calendar_rounded,
+      initial: DateFormatOption.fromSetting(appStateSettings["dateFormat"]).name,
+      items: [for (final option in DateFormatOption.values) option.name],
+      onChanged: (value) async {
+        await updateSettings("dateFormat", value, updateGlobalState: true);
+      },
+      getLabel: (item) {
+        final DateFormatOption option = DateFormatOption.fromSetting(item);
+        if (option == DateFormatOption.system) return "default".tr();
+        return formatDayMonth(example, option: option);
       },
     );
   }

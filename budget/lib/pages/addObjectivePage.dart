@@ -1346,7 +1346,10 @@ class _InstallmentObjectivePopupState extends State<InstallmentObjectivePopup> {
                               selectedPeriodLength: selectedPeriodLength,
                               onChanged: (selectedRecurrence,
                                   selectedRecurrenceEnum,
-                                  selectedRecurrenceDisplay) {
+                                  selectedRecurrenceDisplay,
+                                  selectedPeriodLength) {
+                                this.selectedPeriodLength =
+                                    selectedPeriodLength;
                                 this.selectedRecurrence = selectedRecurrence;
                                 this.selectedRecurrenceEnum =
                                     selectedRecurrenceEnum;

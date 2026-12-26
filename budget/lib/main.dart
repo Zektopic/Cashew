@@ -181,7 +181,7 @@ class App extends StatelessWidget {
                 child: WatchForDayChange(
                   child: WatchSelectedWalletPk(
                     child: WatchAllWallets(
-                      child: child ?? SizedBox.shrink(),
+                      child: FontScale(child: child ?? SizedBox.shrink()),
                     ),
                   ),
                 ),

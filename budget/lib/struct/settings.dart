@@ -334,6 +334,33 @@ Future backupSettings() async {
   print("Created settings entry in DB");
 }
 
+const List<double> fontScaleOptions = [0.8, 0.9, 1.0, 1.1, 1.2, 1.3];
+
+double getFontScaleSetting() {
+  final double scale =
+      double.tryParse(appStateSettings["fontScale"].toString()) ?? 1.0;
+  return fontScaleOptions.contains(scale) ? scale : 1.0;
+}
+
+/// Applies the font scale setting on top of the text size chosen in the
+/// system settings.
+class FontScale extends StatelessWidget {
+  const FontScale({required this.child, super.key});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final MediaQueryData data = MediaQuery.of(context);
+    return MediaQuery(
+      data: data.copyWith(
+        textScaler: TextScaler.linear(
+            data.textScaler.scale(1) * getFontScaleSetting()),
+      ),
+      child: child,
+    );
+  }
+}
+
 class TranslationsHelp extends StatelessWidget {
   const TranslationsHelp({
     super.key,

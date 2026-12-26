@@ -26,6 +26,18 @@ import 'listItem.dart';
 
 String getChangelogString() {
   return """
+    < 5.5.0
+    New calendar page: see what you spent each day, tap a day for its transactions, tap it again to add one
+    Sort transactions by date, amount or title in the search and monthly list pages
+    Export search results directly to a CSV file
+    Home page banner when transactions are past due
+    Biweekly and quarterly repeat options
+    Font size setting
+    Date format setting
+    Title and notes filters support && (and) and || (or)
+    Importing CSV files separated by semicolons, tabs or | is detected automatically
+    Fix monthly and yearly transactions skipping a month when the day does not exist (e.g. the 31st)
+    Fix percentages shown as -0.0%
     < 5.3.5
     When All Spending page opened from other means, correct date range applied
     Improve performance of heatmap homepage section
