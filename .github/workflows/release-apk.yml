@@ -1,76 +1,84 @@
 name: Release APK
 
-# Kept out of build.yml on purpose. build.yml gates every push and PR, and a
-# release build is several times slower than the --debug one it already runs.
-# This runs only when a release is actually wanted.
+# Push a tag that matches the version in budget/pubspec.yaml to publish a
+# GitHub Release:
 #
-# NOTE: workflow_dispatch only appears in the Actions UI once this file is on
-# the default branch. Until then, the tag trigger is the only way in.
+#   version: 5.5.0+417   ->   git tag v5.5.0 && git push origin v5.5.0
+#
+# A tag with a suffix (v5.5.0-beta.1) publishes a pre-release. Running the
+# workflow by hand builds the same APKs as artifacts and publishes nothing.
 on:
   workflow_dispatch:
-    inputs:
-      upload_to_release:
-        description: 'Attach the APK to a GitHub Release (tag builds only)'
-        type: boolean
-        default: false
   push:
     tags:
       - 'v*'
-      - '[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: '3.41.4'
 
 jobs:
   build-release-apk:
     name: Build Release APK
-    runs-on: [self-hosted, manupa-hnx]
-    permissions:
-      contents: write # needed only by the optional release-upload step
-
-    # The `secrets` context is NOT valid in a step-level `if`. Using it there
-    # makes the whole workflow file invalid and every run fails at 0s with no
-    # jobs -- exactly the bug fixed in firebase-hosting-pull-request.yml.
-    # Hoisting into job-level env lets the steps branch on env.X != '' safely.
-    env:
-      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-      GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-      FIREBASE_CONFIG_JSON: ${{ secrets.FIREBASE_CONFIG_JSON }}
-
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Configure Git safe directory
-        run: git config --global --add safe.directory '*'
+      - name: Read and check the version
+        run: |
+          VERSION=$(sed -n 's/^version:[[:space:]]*//p' budget/pubspec.yaml | tr -d '[:space:]')
+          NAME=${VERSION%%+*}
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TAG=${GITHUB_REF_NAME#v}
+            if [ "${TAG%%-*}" != "$NAME" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match version $VERSION in budget/pubspec.yaml"
+              exit 1
+            fi
+            NAME=$TAG
+          fi
+          echo "APP_VERSION=$NAME" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=${VERSION##*+}" >> "$GITHUB_ENV"
+          echo "Building Cashew $NAME ($VERSION)"
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '21'
+          cache: gradle
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
-          flutter-version: '3.41.4'
-          channel: 'stable'
-          cache: false
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
 
-      # See build.yml: the generated plugin registrants under
-      # .dart_tool/flutter_build are not invalidated when a plugin changes its
-      # layout, so clean before pub get.
       - name: Install dependencies
-        run: cd budget && flutter clean && flutter pub get
+        working-directory: budget
+        run: flutter pub get
 
-      # android/app/build.gradle fails the release variant outright when the
-      # keystore is missing (':app:validateSigningRelease > Keystore file ...
-      # not found'), so the workflow always provides one -- the real key when
-      # the secrets exist, a throwaway otherwise. No build.gradle change needed.
-      #
-      # Mind the two different base directories. build.gradle reads
-      # `rootProject.file('key.properties')`, which is android/key.properties,
-      # but resolves storeFile with a bare `file(...)` inside the :app project,
-      # so a relative storeFile lands in android/app/. Both paths are already
-      # covered by ignore rules (budget/.gitignore:55-57).
+      - name: Analyze and test
+        working-directory: budget
+        run: |
+          flutter analyze --no-fatal-warnings --no-fatal-infos
+          flutter test
+
+      # build.gradle reads android/key.properties, but resolves storeFile inside
+      # android/app/. Both files are gitignored. It fails the release variant
+      # outright without a keystore, so an untagged run without secrets falls
+      # back to a throwaway key; a tagged run refuses to.
       - name: Set up signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           cd budget/android
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
@@ -78,100 +86,102 @@ jobs:
             printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=keystore.jks\n' \
               "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_PASSWORD" "$ANDROID_KEY_ALIAS" \
               > key.properties
-            echo "SIGNED_WITH_RELEASE_KEY=true" >> "$GITHUB_ENV"
-            echo "Signing with the release keystore from secrets."
+            echo "ARTIFACT_NAME=cashew-$APP_VERSION" >> "$GITHUB_ENV"
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is not set. Refusing to publish an APK that could never be upgraded."
+            exit 1
           else
-            # A fresh key every run. The APK installs and exercises the full
-            # release pipeline (R8, NDK, build hooks), but it CANNOT be used to
-            # upgrade over an existing install and must not be published.
-            keytool -genkeypair -v \
-              -keystore app/keystore.jks -storetype JKS \
-              -keyalg RSA -keysize 2048 -validity 30 \
-              -alias ci-throwaway \
-              -storepass ci-throwaway -keypass ci-throwaway \
-              -dname "CN=Cashew CI, OU=None, O=None, L=None, S=None, C=US"
+            keytool -genkeypair -keystore app/keystore.jks -storetype JKS \
+              -keyalg RSA -keysize 2048 -validity 30 -alias ci-throwaway \
+              -storepass ci-throwaway -keypass ci-throwaway -dname "CN=Cashew CI"
             printf 'storePassword=ci-throwaway\nkeyPassword=ci-throwaway\nkeyAlias=ci-throwaway\nstoreFile=keystore.jks\n' \
               > key.properties
-            echo "SIGNED_WITH_RELEASE_KEY=false" >> "$GITHUB_ENV"
-            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set. Signing with a throwaway key -- this APK is for testing only and cannot upgrade an existing install."
+            echo "ARTIFACT_NAME=cashew-$APP_VERSION-testing-only" >> "$GITHUB_ENV"
+            echo "::warning::No release keystore configured. This APK is for testing only and cannot upgrade an existing install."
           fi
 
-      # The google-services plugin validates this file and fails the build if
-      # the package name does not match applicationId. The committed example
-      # uses com.budget.tracker_app, so the fallback is a valid build input.
-      - name: Provide google-services.json
+      # The google-services plugin fails the build without this file. The
+      # committed example uses the right package name, so it is a valid input.
+      - name: Provide Firebase configuration
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          FIREBASE_CONFIG_JSON: ${{ secrets.FIREBASE_CONFIG_JSON }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             echo "$GOOGLE_SERVICES_JSON" > budget/android/app/google-services.json
           else
             cp budget/android/app/google-services.json.example budget/android/app/google-services.json
-            echo "::warning::GOOGLE_SERVICES_JSON is not set. Using the placeholder -- Firebase features will not work in this APK."
           fi
-
-      # firebase_options.dart reads every value via String.fromEnvironment with
-      # an empty default, so the build succeeds without this -- it just ships a
-      # dead Google login. Pass the config when it is available.
-      - name: Provide firebase_config.json
-        run: |
           if [ -n "$FIREBASE_CONFIG_JSON" ]; then
             echo "$FIREBASE_CONFIG_JSON" > budget/firebase_config.json
             echo "DART_DEFINE_ARGS=--dart-define-from-file=firebase_config.json" >> "$GITHUB_ENV"
           else
-            echo "DART_DEFINE_ARGS=" >> "$GITHUB_ENV"
-            echo "::warning::FIREBASE_CONFIG_JSON is not set. Building without Firebase credentials."
+            echo "::warning::FIREBASE_CONFIG_JSON is not set. Google login and Drive backup will not work in this APK."
           fi
 
-      - name: Read app version
+      # The arm64 APK is a third of the size and fits almost every phone; the
+      # universal one also covers 32-bit ARM and x86_64. --target-platform is used
+      # rather than --split-per-abi because the latter adds an ABI offset to the
+      # version code, which would block switching between the two.
+      - name: Build release APKs
+        working-directory: budget
         run: |
-          VERSION=$(grep -m1 '^version:' budget/pubspec.yaml | sed 's/version:[[:space:]]*//' | tr -d '[:space:]')
-          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "Building Cashew $VERSION"
+          mkdir -p ../dist
+          flutter build apk --release --target-platform android-arm64 -P onlyAbi=arm64-v8a $DART_DEFINE_ARGS
+          cp build/app/outputs/flutter-apk/app-release.apk "../dist/cashew-$APP_VERSION-arm64-v8a.apk"
+          flutter build apk --release $DART_DEFINE_ARGS
+          cp build/app/outputs/flutter-apk/app-release.apk "../dist/cashew-$APP_VERSION-universal.apk"
 
-      # Universal APK, matching the README's release instructions. Split-per-abi
-      # would produce smaller downloads but three artifacts to reason about.
-      - name: Build release APK
-        run: cd budget && flutter build apk --release $DART_DEFINE_ARGS
-
-      - name: Verify the APK is signed
+      - name: Verify the APKs
         run: |
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner 2>/dev/null | sort -V | tail -1)
-          if [ -z "$APKSIGNER" ]; then
-            echo "::warning::apksigner not found on the runner; skipping signature verification"
-            exit 0
-          fi
-          "$APKSIGNER" verify --verbose budget/build/app/outputs/flutter-apk/app-release.apk
+          TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          cd dist
+          for apk in *.apk; do
+            echo "== $apk"
+            "$TOOLS/apksigner" verify --print-certs "$apk" | grep -iE 'certificate (DN|SHA-256)'
+            "$TOOLS/aapt2" dump badging "$apk" | grep -E '^package|native-code' | tee badging.txt
+            # An APK with the wrong version code cannot update an existing install
+            grep -q "versionCode='$VERSION_CODE' versionName='${APP_VERSION%%-*}'" badging.txt
+          done
+          rm badging.txt
+          "$TOOLS/aapt2" dump badging *-arm64-v8a.apk | grep -qx "native-code: 'arm64-v8a'"
+          sha256sum *.apk | tee SHA256SUMS.txt
 
-      - name: Name the artifact
-        run: |
-          if [ "$SIGNED_WITH_RELEASE_KEY" = "true" ]; then
-            echo "ARTIFACT_NAME=cashew-${APP_VERSION}-release" >> "$GITHUB_ENV"
-          else
-            echo "ARTIFACT_NAME=cashew-${APP_VERSION}-release-UNSIGNED-testing-only" >> "$GITHUB_ENV"
-          fi
-
-      - name: Upload release APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.ARTIFACT_NAME }}
-          path: budget/build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-found: error
-
-      # Only ever attaches a properly signed build. A throwaway-signed APK on a
-      # GitHub Release would be worse than no release at all -- users who
-      # installed it could never upgrade.
-      - name: Attach to GitHub Release
-        if: >
-          startsWith(github.ref, 'refs/tags/') &&
-          env.SIGNED_WITH_RELEASE_KEY == 'true' &&
-          (github.event_name == 'push' || inputs.upload_to_release)
-        uses: softprops/action-gh-release@v2
-        with:
-          files: budget/build/app/outputs/flutter-apk/app-release.apk
-          draft: true
-          generate_release_notes: true
-
-      # Belt and braces: the runner is ephemeral, but never leave signing
-      # material behind in a workspace that a later step could archive.
       - name: Remove signing material
         if: always()
-        run: rm -f budget/android/app/keystore.jks budget/android/key.properties
+        run: rm -f budget/android/app/keystore.jks budget/android/key.properties budget/firebase_config.json
+
+      - name: Upload release APKs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: dist/
+          if-no-files-found: error
+
+  # Only this job can write to the repository, and it never sees the keystore.
+  publish:
+    name: Publish GitHub Release
+    if: github.ref_type == 'tag'
+    needs: build-release-apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish
+        run: |
+          FLAGS=()
+          case "$GITHUB_REF_NAME" in *-*) FLAGS+=(--prerelease) ;; esac
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes \
+              --title "Cashew ${GITHUB_REF_NAME#v}" "${FLAGS[@]}"
+          fi

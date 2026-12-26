@@ -82,6 +82,20 @@ android {
             signingConfig signingConfigs.release
         }
     }
+
+    // --target-platform only limits Flutter's own libraries. Plugins still add
+    // theirs for every ABI, so a phone without arm64 would install an arm64 APK
+    // and crash on launch. Leave the others out with:
+    // flutter build apk --target-platform android-arm64 -P onlyAbi=arm64-v8a
+    if (project.hasProperty('onlyAbi')) {
+        packagingOptions {
+            jniLibs {
+                excludes += ['armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64']
+                    .findAll { it != project.property('onlyAbi') }
+                    .collect { "lib/${it}/**".toString() }
+            }
+        }
+    }
 }
 
 flutter {
