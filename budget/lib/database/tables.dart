@@ -7058,14 +7058,17 @@ class FinanceDatabase extends _$FinanceDatabase {
   ) {
     if ((categoryFks ?? []).length <= 0) categoryFks = null;
     if ((categoryFksExclude ?? []).length <= 0) categoryFksExclude = null;
-    return categoryFks == null && categoryFksExclude == null
-        ? tbl.categoryFk.isNotNull()
-        : categoryFks != null && categoryFksExclude == null
-        ? tbl.categoryFk.isIn(categoryFks)
-        : categoryFks == null && categoryFksExclude != null
-        ? tbl.categoryFk.isNotIn(categoryFksExclude)
-        : tbl.categoryFk.isIn(categoryFks ?? []) &
-              tbl.categoryFk.isNotIn(categoryFksExclude ?? []);
+    if (categoryFks == null && categoryFksExclude == null) {
+      return tbl.categoryFk.isNotNull();
+    }
+    // tbl is dynamic, and "&" only exists on typed expressions
+    final Expression<bool> included = categoryFks == null
+        ? Constant(true)
+        : tbl.categoryFk.isIn(categoryFks);
+    final Expression<bool> notExcluded = categoryFksExclude == null
+        ? Constant(true)
+        : tbl.categoryFk.isNotIn(categoryFksExclude);
+    return included & notExcluded;
   }
 
   bool isInCategoryCheck(
