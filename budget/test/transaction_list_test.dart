@@ -102,6 +102,34 @@ void main() {
     List<String> keys(List<TransactionWithCategory> list) =>
         [for (final item in list) item.transaction.transactionPk];
 
+    test('category filters give the same result for empty and missing lists',
+        () async {
+      Future<int> count(List<String>? include, List<String>? exclude) async =>
+          (await (db.select(db.transactions)
+                    ..where((t) => db.isInCategory(t, include, exclude)))
+                  .get())
+              .length;
+      final int all = await count(null, null);
+      expect(all, greaterThan(0));
+      expect(await count([], []), all);
+      expect(await count(['food'], null), all);
+      expect(await count(['food'], ['food']), 0);
+      expect(await count(null, ['food']), 0);
+      expect(await count(['missing'], []), 0);
+    });
+
+    test('deleting or loading an empty list touches nothing', () async {
+      expect(await db.getTransactionsFromPk([]), isEmpty);
+      await db.forceDeleteBudgets([]);
+      await db.forceDeleteObjectives([]);
+      // drift and SQLite both accept an empty list
+      expect(
+          await (db.select(db.transactions)
+                ..where((t) => t.transactionPk.isIn(const [])))
+              .get(),
+          isEmpty);
+    });
+
     test('sorts by date', () async {
       expect(keys(await query()), ['tea', 'ramen', 'blank', 'salary', 'coffee']);
       expect(keys(await query(sort: TransactionSort.dateOldest)),

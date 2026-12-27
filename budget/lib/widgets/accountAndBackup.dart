@@ -7,6 +7,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/main.dart';
 import 'package:budget/pages/aboutPage.dart';
 import 'package:budget/pages/accountsPage.dart';
+import 'package:budget/struct/cloudBackupPassphrase.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/encryptedBackup.dart';
 import 'package:budget/struct/settings.dart';
@@ -102,12 +103,20 @@ final List<String> googleScopesGmail = <String>[
   gMail.GmailApi.gmailModifyScope,
 ];
 
+// Supplied at build time like the values in firebase_options.dart.
+const String _googleClientIdWeb = String.fromEnvironment('GOOGLE_CLIENT_ID_WEB');
+
 Future<void> _ensureGoogleSignInInitialized() async {
   if (_googleSignInInitialized) return;
+  if (kIsWeb && _googleClientIdWeb.isEmpty) {
+    throw ("This build has no Google client ID, so Google login is unavailable");
+  }
   await signIn.GoogleSignIn.instance.initialize(
-    clientId: getPlatform() == PlatformOS.isIOS
-        ? DefaultFirebaseOptions.currentPlatform.iosClientId
-        : null,
+    clientId: kIsWeb
+        ? _googleClientIdWeb
+        : getPlatform() == PlatformOS.isIOS
+            ? DefaultFirebaseOptions.currentPlatform.iosClientId
+            : null,
   );
   _googleSignInInitialized = true;
 }
@@ -130,20 +139,6 @@ Future<Map<String, String>> googleAuthHeaders(
   return headers;
 }
 
-/// The passphrase used to encrypt backups uploaded to Google Drive, or null
-/// when cloud backup encryption is off or no passphrase has been set.
-///
-/// Threat model, stated plainly: this protects the copy sitting in Google
-/// Drive — against a compromised Google account, or against anyone who can
-/// read the Drive appDataFolder. It does not protect the device, because the
-/// passphrase is stored in app settings so that automatic backups can run
-/// without prompting. Someone with the unlocked device can read both.
-String? getCloudBackupPassword() {
-  if (appStateSettings["encryptCloudBackups"] != true) return null;
-  final String password = appStateSettings["cloudBackupPassword"] ?? "";
-  return password.isEmpty ? null : password;
-}
-
 /// Decrypts [data] if it is an encrypted backup, otherwise returns it as-is.
 ///
 /// Backups written before encryption was enabled stay readable: the format is
@@ -151,7 +146,7 @@ String? getCloudBackupPassword() {
 /// Drive indefinitely.
 Future<Uint8List> decryptCloudBackupIfNeeded(List<int> data) async {
   if (!isEncryptedBackupData(data)) return Uint8List.fromList(data);
-  final String? password = getCloudBackupPassword();
+  final String? password = await getCloudBackupPassphrase();
   if (password == null) {
     throw ("This backup is encrypted. Turn on encrypted cloud backups and "
         "enter the same passphrase used to create it.");
@@ -446,6 +441,7 @@ bool openDatabaseCorruptedPopup(BuildContext context) {
         await openLoadingPopupTryCatch(() async {
           await forceDeleteDB();
           await sharedPreferences.clear();
+          await deleteCloudBackupPassphrase();
         });
         restartAppPopup(context);
       },
@@ -484,6 +480,10 @@ Future<void> createBackup(
   }
 
   try {
+    // Before anything is deleted: throws if encryption is on without a
+    // passphrase, so existing backups survive and nothing goes up unencrypted.
+    final String? cloudPassword = await getCloudBackupPassphrase();
+
     if (deleteOldBackups)
       await deleteRecentBackups(context, appStateSettings["backupLimit"],
           silentDelete: true);
@@ -498,7 +498,6 @@ Future<void> createBackup(
     // to sync payloads too (clientIDForSync != null) -- encrypting only the
     // manual backups would be pointless, since the sync file in the same
     // appDataFolder is an equally complete copy of the database.
-    final String? cloudPassword = getCloudBackupPassword();
     late drive.Media media;
     if (cloudPassword != null) {
       final Uint8List encrypted = await encryptBackupData(
@@ -1018,7 +1017,21 @@ class _BackupManagementState extends State<BackupManagement> {
                       setState(() {});
                       return;
                     }
-                    await updateSettings("cloudBackupPassword", password,
+                    try {
+                      await saveCloudBackupPassphrase(password);
+                    } catch (e) {
+                      setState(() {});
+                      openSnackbar(SnackbarMessage(
+                        title: "Could not save the passphrase",
+                        description: "Cloud backup encryption was not turned "
+                            "on. " + e.toString(),
+                        icon: appStateSettings["outlinedIcons"]
+                            ? Icons.warning_outlined
+                            : Icons.warning_rounded,
+                      ));
+                      return;
+                    }
+                    await updateSettings(legacyCloudBackupPassphraseSetting, "",
                         pagesNeedingRefresh: [], updateGlobalState: false);
                     await updateSettings("encryptCloudBackups", true,
                         pagesNeedingRefresh: [], updateGlobalState: false);

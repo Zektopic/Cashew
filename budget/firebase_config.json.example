@@ -1,4 +1,5 @@
 {
+  "GOOGLE_CLIENT_ID_WEB": "your_web_oauth_client_id_here",
   "FIREBASE_API_KEY_WEB": "your_web_api_key_here",
   "FIREBASE_APP_ID_WEB": "your_web_app_id_here",
   "FIREBASE_MESSAGING_SENDER_ID": "your_messaging_sender_id_here",

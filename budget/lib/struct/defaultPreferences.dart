@@ -132,6 +132,7 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "EmailAutoTransactions-amountOfEmails": 10,
     "autoBackups": true,
     "encryptCloudBackups": false,
+    // Legacy: now in secure storage, see cloudBackupPassphrase.dart
     "cloudBackupPassword": "",
     "autoBackupsFrequency": 3, //in days
     "hasSignedIn": false,

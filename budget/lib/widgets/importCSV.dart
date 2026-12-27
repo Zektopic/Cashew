@@ -242,6 +242,11 @@ class _ImportCSVState extends State<ImportCSV> {
         throw "Column limit exceeded. Maximum supported columns: 200.";
       }
 
+      // Undo the formula guard our own export adds
+      fileContents = fileContents
+          .map((row) => row.map(unsanitizeCsvField).toList())
+          .toList();
+
       // Add missing values to rows with fewer columns
       fileContents = fileContents
           .map((row) => row + List.filled(maxColumns - row.length, ""))
